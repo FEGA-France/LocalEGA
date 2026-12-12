@@ -16,7 +16,8 @@ AC_PROG_CC([gcc cc])
 AC_PROG_CPP
 #AC_PROG_INSTALL
 AC_PROG_AWK
-AC_CHECK_TOOL([PKG_CONFIG], [pkg-config])
+#AC_CHECK_TOOL([PKG_CONFIG], [pkg-config])
+PKG_PROG_PKG_CONFIG
 
 #AC_PROG_RANLIB
 #AC_CHECK_TOOL([AR], [ar])
@@ -29,11 +30,20 @@ AC_CHECK_TOOL([PKG_CONFIG], [pkg-config])
 # AC_C_BIGENDIAN
 
 
-# First of all, we need libsodium, for ssh-ed25519 keys, and libfuse
-dnl old_CFLAGS="${CFLAGS}"
-dnl old_LDFLAGS="$LDFLAGS"
-CFLAGS="${CFLAGS} $(pkg-config --cflags libsodium fuse3 libcap)"
-LDFLAGS="$LDFLAGS $(pkg-config --libs libsodium fuse3 libcap)"
+# We need libsodium, for ssh-ed25519 keys, and libfuse
+dnl Use PKG_CHECK_MODULES_STATIC so that the private dependencies
+dnl (Libs.private) of the static archives are included in the link line.
+dnl Set PKG_CONFIG_PATH to your prefix (e.g. /opt/fega/libfuse/lib/pkgconfig)
+dnl so these resolve to your static builds instead of the system ones.
+PKG_CHECK_MODULES_STATIC([LIBSODIUM], [libsodium])
+PKG_CHECK_MODULES_STATIC([FUSE3],     [fuse3 >= 3.0])
+PKG_CHECK_MODULES_STATIC([LIBCAP],    [libcap])
+
+CFLAGS="${CFLAGS} ${LIBSODIUM_CFLAGS} ${FUSE3_CFLAGS} ${LIBCAP_CFLAGS}"
+dnl Order matters with static libraries: a library that uses symbols must
+dnl appear before the library providing them, so put the pkg-config libs
+dnl into LIBS (the final link line is: objects ... $(LIBS)).
+LIBS="${FUSE3_LIBS} ${LIBSODIUM_LIBS} ${LIBCAP_LIBS} ${LIBS}"
 
 AC_SEARCH_LIBS([sodium_malloc], [sodium], [],
 				[AC_MSG_ERROR("libsodium is required. Install it from https://libsodium.org/.")])
