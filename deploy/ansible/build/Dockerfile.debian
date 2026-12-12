@@ -178,9 +178,9 @@ RUN make install
 #FROM python:3.14-slim
 FROM scratch
 
-LABEL maintainer="EGA System Developers"
+LABEL maintainer="IFB System Developers"
 LABEL org.label-schema.schema-version="2.0"
-LABEL org.label-schema.vcs-url="https://github.com/EGA-archive/LocalEGA"
+LABEL org.label-schema.vcs-url="https://github.com/FEGA-France/LocalEGA"
 
 COPY --from=build /opt/fega/postgres /opt/fega/postgres
 COPY --from=build /opt/fega/sbin /opt/fega/sbin
