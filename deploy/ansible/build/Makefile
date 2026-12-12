@@ -31,7 +31,9 @@ ansible-debian: | out
                 --output type=local,dest=./out,platform-split=true,mode=delete \
         -t $@:$(COMMIT) .
 
-
+clean:
+	rm -rf ./out
+	-docker rmi ansible-debian:$(COMMIT)
 
 run:
 	docker run -d --rm --name ansible-debian-testing \

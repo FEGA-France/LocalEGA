@@ -171,16 +171,19 @@ RUN make
 RUN make install
 
 
-##########################
-## Final image
-##########################
-#FROM debian:13-slim
-#FROM python:3.14-slim
-FROM scratch
-
 LABEL maintainer="IFB System Developers"
 LABEL org.label-schema.schema-version="2.0"
 LABEL org.label-schema.vcs-url="https://github.com/FEGA-France/LocalEGA"
+ARG COMMIT
+ARG BUILD_DATE
+LABEL org.label-schema.build-date=$BUILD_DATE
+LABEL org.label-schema.vcs-ref=$COMMIT
+
+
+##########################
+## Exporting
+##########################
+FROM scratch
 
 COPY --from=build /opt/fega/postgres /opt/fega/postgres
 COPY --from=build /opt/fega/sbin /opt/fega/sbin
@@ -189,8 +192,3 @@ COPY --from=build /usr/local/lib/python3.14/ /usr/local/lib/python3.14/
 WORKDIR /
 ENTRYPOINT ["/bin/sleep"]
 CMD ["365d"]
-
-ARG COMMIT
-ARG BUILD_DATE
-LABEL org.label-schema.build-date=$BUILD_DATE
-LABEL org.label-schema.vcs-ref=$COMMIT
