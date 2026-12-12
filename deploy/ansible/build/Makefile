@@ -14,12 +14,20 @@ PLATFORM=--platform=linux/arm64
 #PLATFORM=--platform=linux/amd64
 #PLATFORM=--platform=linux/amd64,linux/arm64
 
-all: ansible-debian
+TARGET=
+OUTPUT=--output type=local,dest=./out,platform-split=true,mode=delete
+
+all: export
 
 out:
 	-mkdir $@
 
-ansible-debian: | out
+build: ansible-debian-build
+export: ansible-debian
+
+ansible-debian-build: OUTPUT=
+ansible-debian-build: TARGET=--target build
+ansible-debian-build ansible-debian: | out
 	docker build \
 	        $(ARGS) \
 	        -f Dockerfile.debian $(PLATFORM) \
@@ -28,16 +36,16 @@ ansible-debian: | out
 	        --build-context db=../../../src/vault-db \
 	        --build-context ingestion=../../../src/ingestion \
 	        --build-context distribution=../../../src/distribution \
-                --output type=local,dest=./out,platform-split=true,mode=delete \
-        -t $@:$(COMMIT) .
+		$(TARGET) \
+		$(OUTPUT) \
+        -t ansible-debian:$(COMMIT) .
 
 clean:
 	rm -rf ./out
 	-docker rmi ansible-debian:$(COMMIT)
 
 run:
-	docker run -d --rm --name ansible-debian-testing \
-	--entrypoint /bin/sleep ansible-debian:$(COMMIT) 365d
+	docker run -d --rm --name ansible-debian-testing ansible-debian:$(COMMIT)
 
 exec:
 	docker exec -it ansible-debian-testing bash

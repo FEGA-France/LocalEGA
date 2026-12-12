@@ -179,6 +179,9 @@ ARG BUILD_DATE
 LABEL org.label-schema.build-date=$BUILD_DATE
 LABEL org.label-schema.vcs-ref=$COMMIT
 
+WORKDIR /
+ENTRYPOINT ["/bin/sleep"]
+CMD ["365d"]
 
 ##########################
 ## Exporting
