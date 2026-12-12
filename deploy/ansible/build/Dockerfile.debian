@@ -1,0 +1,201 @@
+
+#FROM debian:13-slim AS build
+FROM python:3.14-slim AS build
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+            ca-certificates pkg-config git gcc make automake autoconf libtool cmake \
+            bzip2 zlib1g-dev libssl-dev libedit-dev libzstd-dev \
+            liburing-dev libcap-dev \
+            clang bison flex uuid uuid-dev libsystemd-dev \
+            llvm llvm-dev \
+            meson ninja-build
+
+################################################################
+## Libsodium
+################################################################
+COPY --from=db deps/libsodium /var/src/libsodium
+WORKDIR /var/src/libsodium
+RUN autoreconf -i
+RUN ./configure --prefix=/opt/fega/libsodium \
+        --enable-opt \
+        --disable-shared \
+        --enable-static \
+        --enable-pic
+# don't use --enable-minimal, we need crypto_pwhash_scryptsalsa208sha256_ll
+RUN make
+RUN make check
+RUN make install
+
+################################################################
+## librabbitmq
+################################################################
+COPY --from=db deps/librabbitmq /var/src/librabbitmq
+RUN mkdir /var/src/librabbitmq/build
+WORKDIR /var/src/librabbitmq/build
+RUN cmake -DCMAKE_INSTALL_PREFIX=/opt/fega/librabbitmq \
+          -DBUILD_SHARED_LIBS=OFF \
+    ..
+RUN cmake --build . --config Release --target install
+
+
+################################################################
+## Postgres
+################################################################
+COPY postgres /var/src/postgres
+RUN mkdir /var/src/postgres/build
+WORKDIR /var/src/postgres/build
+
+# Disabled:
+# - nls
+# - xml, xslt, uuid
+# - pam, ldap, bsd-auth, 
+# - bonjour, selinux
+# - icu, tcl, perl, python
+
+RUN ../configure --prefix=/opt/fega/postgres \
+	    --with-systemd \
+	    --with-ssl=openssl \
+	    --with-zstd \
+	    --with-llvm \
+	    --with-readline \
+	    --without-libedit-preferred \
+	    --disable-nls \
+	    --without-gssapi  \
+	    --without-pam \
+	    --without-bsd-auth \
+	    --without-ldap \
+  	    --without-bonjour \
+	    --without-selinux \
+	    --without-icu \
+	    --without-tcl \
+	    --without-perl \
+	    --without-python \
+	    --without-libxml \
+	    --without-libxslt \
+	    --with-extra-version=LEGA \
+	    --disable-debug \
+	    --disable-cassert \
+	    --disable-dtrace \
+	    --disable-profiling
+
+#	    --with-uuid=ossp \
+#	    --with-lz4 \
+#	    --with-blocksize=4 \
+#  	    --with-wal-blocksize=4 \
+
+# # Note: we are changing the blocksizes to match a page size
+#   --with-segsize=SEGSIZE          set table segment size in GB [1]
+#   --with-blocksize=BLOCKSIZE      set table block size in kB [8]
+#   --with-wal-blocksize=BLOCKSIZE  set WAL block size in kB [8]
+
+# Build/install everything (including contrib), but the documentation
+RUN make world-bin
+RUN make install-world-bin
+
+################################################################
+## PG_CRYPT4GH
+################################################################
+
+ENV PATH="/opt/fega/postgres/bin/:$PATH"
+ENV PKG_CONFIG_PATH="/opt/fega/libsodium/lib/pkgconfig"
+
+COPY --from=db deps/pg_crypt4gh /var/src/pg_crypt4gh
+WORKDIR /var/src/pg_crypt4gh
+RUN make
+RUN make install
+
+# RUN echo '/opt/fega/libsodium/lib' >> /etc/ld.so.conf.d/fega.conf
+# RUN ldconfig -v
+#### no need: we compiled libsodium statically
+
+################################################################
+## PG_AMQP
+################################################################
+
+ENV PATH="/opt/fega/postgres/bin/:$PATH"
+ENV PKG_CONFIG_PATH="/opt/fega/librabbitmq/lib/pkgconfig"
+
+COPY --from=db deps/pg_amqp /var/src/pg_amqp
+WORKDIR /var/src/pg_amqp
+RUN make
+RUN make install
+
+# RUN echo '/opt/fega/librabbitmq/lib' >> /etc/ld.so.conf.d/fega.conf
+# RUN ldconfig -v
+#### no need: we compiled librabbitmq statically
+
+################################################################
+## Python dependencies
+################################################################
+
+COPY --from=ingestion requirements.txt /var/src/requirements.txt
+RUN pip install --upgrade pip
+RUN pip install -r /var/src/requirements.txt
+
+
+################################################################
+## libfuse 3
+################################################################
+
+COPY libfuse /var/src/libfuse
+RUN mkdir /var/src/libfuse/build
+WORKDIR /var/src/libfuse/build
+RUN meson setup ..
+RUN meson configure -D disable-mtab=true
+RUN meson configure -D buildtype=release
+RUN meson configure -D prefer_static=true
+RUN meson configure -D default_library=static
+RUN meson configure -D strip=true
+RUN meson configure -D c_std=gnu23
+RUN meson configure -D prefix=/opt/fega/libfuse
+RUN meson configure -D examples=false
+RUN meson configure -D tests=false
+RUN meson setup --reconfigure ../
+RUN ninja
+RUN ninja install
+
+################################################################
+## Compiling FEGA.fs
+################################################################
+
+ENV PKG_CONFIG_PATH="/opt/fega/libsodium/lib/pkgconfig:/opt/fega/libfuse/lib/pkgconfig"
+
+COPY --from=distribution fega.fs /var/src/fega.fs
+WORKDIR /var/src/fega.fs
+RUN autoreconf -i
+RUN ./configure --bindir=/opt/fega/sbin
+RUN make
+RUN make install
+
+
+##########################
+## Final image
+##########################
+#FROM debian:13-slim
+#FROM python:3.14-slim
+FROM scratch
+
+LABEL maintainer="EGA System Developers"
+LABEL org.label-schema.schema-version="2.0"
+LABEL org.label-schema.vcs-url="https://github.com/EGA-archive/LocalEGA"
+
+COPY --from=build /opt/fega/postgres /opt/fega/postgres
+COPY --from=build /opt/fega/sbin /opt/fega/sbin
+COPY --from=build /usr/local/lib/python3.14/ /usr/local/lib/python3.14/
+
+# COPY --from=build /etc/ld.so.conf.d/fega.conf /etc/ld.so.conf.d/fega.conf
+# RUN ldconfig -v
+
+# RUN --mount=target=.,from=build tar czf -o /out/dist-$COMMIT.tar.gz /opt/fega
+
+WORKDIR /opt/fega
+ENTRYPOINT ["/bin/sleep"]
+CMD ["365d"]
+
+ARG COMMIT
+ARG BUILD_DATE
+LABEL org.label-schema.build-date=$BUILD_DATE
+LABEL org.label-schema.vcs-ref=$COMMIT

@@ -46,7 +46,7 @@ clean:
 	-rm -f $(OBJS) $(TARGET)
 	-@rm -f *~ 
 
-install: $(TARGET)
+install: $(TARGET) | $(bindir)
 	$(INSTALL) -m 0755 $(TARGET) $(bindir)/$(TARGET)
 
 distclean: clean
