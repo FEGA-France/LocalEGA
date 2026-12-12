@@ -186,12 +186,7 @@ COPY --from=build /opt/fega/postgres /opt/fega/postgres
 COPY --from=build /opt/fega/sbin /opt/fega/sbin
 COPY --from=build /usr/local/lib/python3.14/ /usr/local/lib/python3.14/
 
-# COPY --from=build /etc/ld.so.conf.d/fega.conf /etc/ld.so.conf.d/fega.conf
-# RUN ldconfig -v
-
-# RUN --mount=target=.,from=build tar czf -o /out/dist-$COMMIT.tar.gz /opt/fega
-
-WORKDIR /opt/fega
+WORKDIR /
 ENTRYPOINT ["/bin/sleep"]
 CMD ["365d"]
 
