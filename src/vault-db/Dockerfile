@@ -18,13 +18,12 @@ COPY deps /var/src
 
 ######### Libsodium
 WORKDIR /var/src/libsodium
-RUN autoreconf -i
+RUN autoreconf -i --force
 RUN ./configure --prefix /usr/local \
-	--enable-minimal \
         --enable-opt \
-        --disable-shared \
-        --enable-static \
-        --enable-pic
+        --enable-shared \
+        --disable-static \
+        --with-pic
 RUN make
 RUN make check
 RUN make install
