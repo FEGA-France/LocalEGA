@@ -133,7 +133,8 @@ RUN make install
 
 COPY --from=ingestion requirements.txt /var/src/requirements.txt
 RUN pip install --upgrade pip
-RUN pip install -r /var/src/requirements.txt
+RUN python -m venv /opt/fega/venv
+RUN /opt/fega/venv/bin/pip install -r /var/src/requirements.txt
 
 
 ################################################################
@@ -190,7 +191,7 @@ FROM scratch
 
 COPY --from=build /opt/fega/postgres /opt/fega/postgres
 COPY --from=build /opt/fega/sbin /opt/fega/sbin
-COPY --from=build /usr/local/lib/python3.14/ /usr/local/lib/python3.14/
+COPY --from=build /opt/fega/venv /opt/fega/venv
 
 WORKDIR /
 ENTRYPOINT ["/bin/sleep"]

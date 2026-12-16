@@ -11,8 +11,8 @@ ARGS =
 # ARGS+=--build-arg ARCH=$(ARCH)
 
 PLATFORM=--platform=linux/arm64
-#PLATFORM=--platform=linux/amd64
-#PLATFORM=--platform=linux/amd64,linux/arm64
+# PLATFORM=--platform=linux/amd64
+# PLATFORM=--platform=linux/amd64,linux/arm64
 
 TARGET=
 OUTPUT=--output type=local,dest=./out,platform-split=true,mode=delete
@@ -30,12 +30,13 @@ ansible-debian-build: TARGET=--target build
 ansible-debian-build ansible-debian: | out
 	docker build \
 	        $(ARGS) \
-	        -f Dockerfile.debian $(PLATFORM) \
+	        -f Dockerfile.debian \
 		--build-arg COMMIT=$(COMMIT) \
                 --build-arg BUILD_DATE="$(shell date +%Y-%m-%d_%H.%M.%S)" \
 	        --build-context db=../../../src/vault-db \
 	        --build-context ingestion=../../../src/ingestion \
 	        --build-context distribution=../../../src/distribution \
+	        $(PLATFORM) \
 		$(TARGET) \
 		$(OUTPUT) \
         -t ansible-debian:$(COMMIT) .
