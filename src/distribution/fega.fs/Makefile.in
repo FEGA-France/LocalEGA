@@ -2,7 +2,7 @@
 CC      = @CC@
 CPPFLAGS= -Isrc -Isrc/sqlite-3.51.2 @CPPFLAGS@ -fPIC
 CFLAGS  = -Wno-unused-result @CFLAGS@ @CPPFLAGS@ @DEFS@ @DEBUG@ -DSQLITE_OMIT_LOAD_EXTENSION
-LIBS    = @LIBS@
+LIBS    = -Wl,--as-needed @LIBS@
 LDFLAGS = @LDFLAGS@
 #INSTALL = @INSTALL@
 INSTALL = /usr/bin/install -c
