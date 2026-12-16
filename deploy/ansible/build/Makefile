@@ -15,23 +15,34 @@ PLATFORM=
 # PLATFORM=--platform=linux/amd64
 # PLATFORM=--platform=linux/amd64,linux/arm64
 
-TARGET=
-OUTPUT=--output type=local,dest=./out,platform-split=true,mode=delete
-
 all: export
 
-out:
-	-mkdir $@
+out/debian out/rockylinux:
+	-mkdir -p $@
 
-build: ansible-debian-build
-export: ansible-debian
+build-debian: debian-build
+export-debian: debian
 
-ansible-debian-build: OUTPUT=
-ansible-debian-build: TARGET=--target build
-ansible-debian-build ansible-debian: | out
+build-rockylinux: rockylinux-build
+export-rockylinux: rockylinux
+
+debian: OUTPUT=--output type=local,dest=./out/debian,platform-split=true,mode=delete
+debian-build debian: DOCKERFILE=Dockerfile.debian
+
+rockylinux: OUTPUT=--output type=local,dest=./out/rockylinux,platform-split=true,mode=delete
+rockylinux-build rockylinux: DOCKERFILE=Dockerfile.rockylinux
+
+debian rockylinux: TARGET=
+debian-build rockylinux-build: OUTPUT=
+debian-build rockylinux-build: TARGET=--target build
+
+debian-build debian: | out/debian
+rockylinux-build rockylinux: | out/rockylinux
+
+debian-build debian rockylinux-build rockylinux:
 	docker build \
 	        $(ARGS) \
-	        -f Dockerfile.debian \
+	        -f $(DOCKERFILE) \
 		--build-arg COMMIT=$(COMMIT) \
                 --build-arg BUILD_DATE="$(shell date +%Y-%m-%d_%H.%M.%S)" \
 	        --build-context db=../../../src/vault-db \
@@ -40,18 +51,28 @@ ansible-debian-build ansible-debian: | out
 	        $(PLATFORM) \
 		$(TARGET) \
 		$(OUTPUT) \
-        -t ansible-debian:$(COMMIT) .
+        -t ansible:$@ .
 
 clean:
 	rm -rf ./out
-	-docker rmi ansible-debian:$(COMMIT)
+	-docker rmi ansible:debian ansible:debian-build
+	-docker rmi ansible:rockylinux ansible:rockylinux-build
 
-run:
-	docker run -d --rm --name ansible-debian-testing ansible-debian:$(COMMIT)
+run-%:
+	docker run -d --rm --name test-$* ansible:$*
 
-exec:
-	docker exec -it ansible-debian-testing bash
-down:
-	-docker stop ansible-debian-testing
-	docker rm ansible-debian-testing
+exec-%:
+	docker exec -it test-$* bash
+down-%:
+	-docker stop test-$*
+	docker rm test-$*
 
+run: run-$(FLAVOR)-build
+exec: exec-$(FLAVOR)-build
+down: down-$(FLAVOR)-build
+
+build: rockylinux-build debian-build
+export: export-rockylinux export-debian
+
+show:
+	@tree -L 5 out
