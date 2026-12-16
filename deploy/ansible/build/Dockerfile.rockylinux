@@ -1,0 +1,212 @@
+
+FROM rockylinux:9 AS build
+
+RUN dnf update -y && \
+    dnf install -y \
+            ca-certificates pkg-config git gcc clang make automake autoconf libtool cmake \
+            bzip2 uuid llvm perl-FindBin python3.14 python3.14-pip && \
+    dnf --enablerepo=crb install -y meson ninja-build bison flex \
+                                    zlib-devel liburing-devel openssl-devel libcap-devel \
+                         	    uuid-devel systemd-devel llvm-devel libedit-devel libzstd-devel \
+                         	    python3.14-devel
+
+ 
+
+################################################################
+## Libsodium
+################################################################
+COPY --from=db deps/libsodium /var/src/libsodium
+WORKDIR /var/src/libsodium
+RUN autoreconf -i --force
+RUN ./configure --prefix=/opt/fega/libsodium \
+        --enable-opt \
+        --disable-shared \
+        --enable-static \
+        --with-pic
+# don't use --enable-minimal, we need crypto_pwhash_scryptsalsa208sha256_ll
+RUN make
+RUN make check
+RUN make install
+
+################################################################
+## librabbitmq
+################################################################
+COPY --from=db deps/librabbitmq /var/src/librabbitmq
+RUN mkdir /var/src/librabbitmq/build
+WORKDIR /var/src/librabbitmq/build
+RUN cmake -DCMAKE_INSTALL_PREFIX=/opt/fega/librabbitmq \
+          -DBUILD_SHARED_LIBS=OFF \
+          -DBUILD_STATIC_LIBS=ON \
+	  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    ..
+RUN cmake --build . --config Release --target install
+
+WORKDIR /opt/fega/librabbitmq/
+RUN if [ -e lib64 -a ! -e lib ]; then ln -s lib64 lib; fi
+
+################################################################
+## Postgres
+################################################################
+COPY postgres /var/src/postgres
+RUN mkdir /var/src/postgres/build
+WORKDIR /var/src/postgres/build
+
+# Disabled:
+# - nls
+# - xml, xslt, uuid
+# - pam, ldap, bsd-auth, 
+# - bonjour, selinux
+# - icu, tcl, perl, python
+
+RUN ../configure --prefix=/opt/fega/postgres \
+	    --with-systemd \
+	    --with-ssl=openssl \
+	    --with-zstd \
+	    --with-llvm \
+	    --with-readline \
+	    --without-libedit-preferred \
+	    --disable-nls \
+	    --without-gssapi  \
+	    --without-pam \
+	    --without-bsd-auth \
+	    --without-ldap \
+  	    --without-bonjour \
+	    --without-selinux \
+	    --without-icu \
+	    --without-tcl \
+	    --without-perl \
+	    --without-python \
+	    --without-libxml \
+	    --without-libxslt \
+	    --with-extra-version=LEGA \
+	    --disable-debug \
+	    --disable-cassert \
+	    --disable-dtrace \
+	    --disable-profiling
+
+#	    --with-uuid=ossp \
+#	    --with-lz4 \
+#	    --with-blocksize=4 \
+#  	    --with-wal-blocksize=4 \
+
+# # Note: we are changing the blocksizes to match a page size
+#   --with-segsize=SEGSIZE          set table segment size in GB [1]
+#   --with-blocksize=BLOCKSIZE      set table block size in kB [8]
+#   --with-wal-blocksize=BLOCKSIZE  set WAL block size in kB [8]
+
+# Build/install everything (including contrib), but the documentation
+RUN make world-bin
+RUN make install-world-bin
+
+################################################################
+## PG_CRYPT4GH
+################################################################
+
+ENV PATH="/opt/fega/postgres/bin/:$PATH"
+ENV PKG_CONFIG_PATH="/opt/fega/libsodium/lib/pkgconfig"
+
+COPY --from=db deps/pg_crypt4gh /var/src/pg_crypt4gh
+WORKDIR /var/src/pg_crypt4gh
+RUN make
+RUN make install
+
+# RUN echo '/opt/fega/libsodium/lib' >> /etc/ld.so.conf.d/fega.conf
+# RUN ldconfig -v
+#### no need: we compiled libsodium statically
+
+################################################################
+## PG_AMQP
+################################################################
+
+ENV PATH="/opt/fega/postgres/bin/:$PATH"
+ENV PKG_CONFIG_PATH="/opt/fega/librabbitmq/lib/pkgconfig"
+
+COPY --from=db deps/pg_amqp /var/src/pg_amqp
+WORKDIR /var/src/pg_amqp
+RUN make
+RUN make install
+
+# RUN echo '/opt/fega/librabbitmq/lib' >> /etc/ld.so.conf.d/fega.conf
+# RUN ldconfig -v
+#### no need: we compiled librabbitmq statically
+
+################################################################
+## Python dependencies
+################################################################
+
+COPY --from=ingestion requirements.txt /var/src/requirements.txt
+RUN python3.14 -m venv /opt/fega/venv
+RUN /opt/fega/venv/bin/pip install -r /var/src/requirements.txt
+
+
+################################################################
+## libfuse 3
+################################################################
+
+COPY libfuse /var/src/libfuse
+RUN mkdir /var/src/libfuse/build
+WORKDIR /var/src/libfuse/build
+RUN meson setup --prefix /opt/fega/libfuse \
+                --buildtype=release \
+                --prefer-static \
+                --default-library static \
+                --strip \
+                -D disable-mtab=true \
+                -D c_std=gnu2x \
+                -D examples=false \
+                -D tests=false \
+                -D utils=false \
+    ..
+RUN ninja
+RUN ninja install
+
+WORKDIR /opt/fega/libfuse/
+RUN if [ -e lib64 -a ! -e lib ]; then ln -s lib64 lib; fi
+
+################################################################
+## Compiling FEGA.fs
+################################################################
+
+
+ENV PKG_CONFIG_PATH="/opt/fega/libsodium/lib/pkgconfig:/opt/fega/libfuse/lib/pkgconfig"
+
+COPY --from=distribution fega.fs /var/src/fega.fs
+WORKDIR /var/src/fega.fs
+RUN autoreconf -i
+RUN ./configure --bindir=/opt/fega/sbin
+RUN make
+RUN make install
+
+
+LABEL maintainer="IFB System Developers"
+LABEL org.label-schema.schema-version="2.0"
+LABEL org.label-schema.vcs-url="https://github.com/FEGA-France/LocalEGA"
+ARG COMMIT
+ARG BUILD_DATE
+LABEL org.label-schema.build-date=$BUILD_DATE
+LABEL org.label-schema.vcs-ref=$COMMIT
+
+WORKDIR /
+ENTRYPOINT ["/bin/sleep"]
+CMD ["365d"]
+
+##########################
+## Exporting
+##########################
+FROM scratch
+
+COPY --from=build /opt/fega/postgres /opt/fega/postgres
+COPY --from=build /opt/fega/sbin /opt/fega/sbin
+COPY --from=build /opt/fega/venv /opt/fega/venv
+
+# libraries for fega.fs
+COPY --from=build /lib64/libcrypto.so.3 /lib64/libcrypto.so.3
+COPY --from=build /lib64/libcap.so.2    /lib64/libcap.so.2
+# COPY --from=build /lib64/libc.so.6    /lib64/libc.so.6
+# COPY --from=build /lib/ld-linux-aarch64.so.1 /lib/ld-linux-aarch64.so.1 
+COPY --from=build /lib64/libz.so.1      /lib64/libz.so.1
+
+
+WORKDIR /
+ENTRYPOINT ["/bin/sleep"]
+CMD ["365d"]
