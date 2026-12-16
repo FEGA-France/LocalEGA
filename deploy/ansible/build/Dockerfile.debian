@@ -18,7 +18,7 @@ RUN apt-get update && \
 ################################################################
 COPY --from=db deps/libsodium /var/src/libsodium
 WORKDIR /var/src/libsodium
-RUN autoreconf -i
+RUN autoreconf -i --force
 RUN ./configure --prefix=/opt/fega/libsodium \
         --enable-opt \
         --disable-shared \
@@ -37,6 +37,8 @@ RUN mkdir /var/src/librabbitmq/build
 WORKDIR /var/src/librabbitmq/build
 RUN cmake -DCMAKE_INSTALL_PREFIX=/opt/fega/librabbitmq \
           -DBUILD_SHARED_LIBS=OFF \
+          -DBUILD_STATIC_LIBS=ON \
+	  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     ..
 RUN cmake --build . --config Release --target install
 
@@ -161,6 +163,9 @@ RUN ninja install
 ################################################################
 ## Compiling FEGA.fs
 ################################################################
+
+WORKDIR /opt/fega/libfuse/
+RUN if [ -e lib64 ]; then ln -s lib64 lib; fi
 
 ENV PKG_CONFIG_PATH="/opt/fega/libsodium/lib/pkgconfig:/opt/fega/libfuse/lib/pkgconfig"
 

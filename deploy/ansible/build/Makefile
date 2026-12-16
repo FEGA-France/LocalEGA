@@ -10,7 +10,8 @@ ARGS =
 # endif
 # ARGS+=--build-arg ARCH=$(ARCH)
 
-PLATFORM=--platform=linux/arm64
+PLATFORM=
+# PLATFORM=--platform=linux/arm64
 # PLATFORM=--platform=linux/amd64
 # PLATFORM=--platform=linux/amd64,linux/arm64
 
