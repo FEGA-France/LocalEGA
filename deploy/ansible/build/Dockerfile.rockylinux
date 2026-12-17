@@ -199,12 +199,16 @@ COPY --from=build /opt/fega/postgres /opt/fega/postgres
 COPY --from=build /opt/fega/sbin /opt/fega/sbin
 COPY --from=build /opt/fega/venv /opt/fega/venv
 
+# libraries for python
+COPY --from=build /lib64/libpython3.14.so.* /lib64/
+# COPY --from=build /lib64/libc.so.* /lib64/
+# COPY --from=build /lib64/libm.so.* /lib64/
+
 # libraries for fega.fs
-COPY --from=build /lib64/libcrypto.so.3 /lib64/libcrypto.so.3
-COPY --from=build /lib64/libcap.so.2    /lib64/libcap.so.2
-# COPY --from=build /lib64/libc.so.6    /lib64/libc.so.6
-# COPY --from=build /lib/ld-linux-aarch64.so.1 /lib/ld-linux-aarch64.so.1 
-COPY --from=build /lib64/libz.so.1      /lib64/libz.so.1
+COPY --from=build /lib64/libcrypto.so.* /lib64/
+COPY --from=build /lib64/libcap.so.*    /lib64/
+# COPY --from=build /lib64/libc.so.*      /lib64/
+# COPY --from=build /lib64/libz.so.*      /lib64/
 
 
 WORKDIR /
