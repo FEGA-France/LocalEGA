@@ -6,11 +6,15 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-            ca-certificates pkg-config git gcc make automake autoconf libtool cmake \
-            bzip2 zlib1g-dev libssl-dev libedit-dev libzstd-dev \
-            liburing-dev libcap-dev \
-            clang bison flex uuid uuid-dev libsystemd-dev \
-            llvm llvm-dev \
+            ca-certificates git make \
+            bzip2 zlib1g libreadline \
+            liburing libcap uuid llvm && \
+# Build
+    apt-get install -y --no-install-recommends \
+            pkg-config gcc automake autoconf libtool cmake \
+            zlib1g-dev libssl-dev libreadline-dev \
+            liburing-dev libcap-dev llvm-dev \
+            clang bison flex uuid-dev libsystemd-dev \
             meson ninja-build
 
 ################################################################
@@ -63,11 +67,11 @@ WORKDIR /var/src/postgres/build
 RUN ../configure --prefix=/opt/fega/postgres \
 	    --with-systemd \
 	    --with-ssl=openssl \
-	    --with-zstd \
 	    --with-llvm \
 	    --with-readline \
 	    --without-libedit-preferred \
 	    --disable-nls \
+	    --without-zstd \
 	    --without-gssapi  \
 	    --without-pam \
 	    --without-bsd-auth \

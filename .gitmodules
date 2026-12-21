@@ -29,9 +29,9 @@
 	url = https://github.com/openssh/openssh-portable.git
 # 	branch = V_10_4_P1
 [submodule "ansible-postgres"]
-	path = deploy/ansible/build/postgres
+	path = deploy/openstack/ansible/build/postgres
 	url = https://git.postgresql.org/git/postgresql.git
 	branch = REL_18_STABLE
 [submodule "ansible-libfuse"]
-	path = deploy/ansible/build/libfuse
+	path = deploy/openstack/ansible/build/libfuse
 	url = https://github.com/libfuse/libfuse.git

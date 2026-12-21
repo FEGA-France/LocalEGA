@@ -1,0 +1,150 @@
+heat_template_version: 2018-08-31
+
+description: >
+  LocalEGA infrastructure: build VMs (Debian 13 + Rocky 9) on build-net,
+   with fixed-IP ports, and default security groups.
+  Attaches build-subnet to the existing external router.
+
+parameters:
+  external_router:
+    type: string
+    default: localega-router-external
+  key_name:
+    type: string
+    default: daz
+  debian_image:
+    type: string
+    default: debian-13-ifb-native-2026-11-30
+  rocky_image:
+    type: string
+    default: Rocky-9-GenericCloud-ifb-native-2026-11-13
+  flavor:
+    type: string
+    default: ifb.tr.medium
+  ip_range:
+    type: string
+    default: 10.181.39.0/24
+  bastion_ip:
+    type: string
+    default: 10.181.39.99
+  bastion_floating_ip:
+    type: string
+    default: 8f9a2311-f483-4a24-9ddb-301d4942c69b
+    # That's 134.158.248.93, pre-allocated from the floating pool
+  build_debian_ip:
+    type: string
+    default: 10.181.39.100
+  build_rocky_ip:
+    type: string
+    default: 10.181.39.101
+
+resources:
+
+  # ================= Network =================
+  net:
+    type: OS::Neutron::Net
+    properties:
+      name: build-net
+      value_specs: { provider:network_type: geneve }
+
+  subnet:
+    type: OS::Neutron::Subnet
+    properties:
+      name: build-subnet
+      network: { get_resource: net }
+      cidr: { get_param: ip_range }
+      ip_version: 4
+      enable_dhcp: true
+      # Keep DHCP, the VMs are configured to get their IP that way at boot time
+
+  router_if:
+    type: OS::Neutron::RouterInterface
+    properties:
+      router: { get_param: external_router }
+      subnet: { get_resource: subnet }
+
+  # ================= Debian instance =================
+
+  debian_port:
+    type: OS::Neutron::Port
+    properties:
+      name: build-debian-port
+      network: { get_resource: net }
+      port_security_enabled: true
+      fixed_ips:
+        - subnet: { get_resource: subnet }
+          ip_address: { get_param: build_debian_ip }
+      security_groups: [default]
+
+  debian:
+    type: OS::Nova::Server
+    properties:
+      name: build-debian
+      flavor: { get_param: flavor }
+      image: { get_param: debian_image }
+      key_name: { get_param: key_name }
+      networks: [{ port: { get_resource: debian_port } }]
+
+  # ================= Rocky instance =================
+
+  rocky_port:
+    type: OS::Neutron::Port
+    properties:
+      name: build-rocky-port
+      network: { get_resource: net }
+      port_security_enabled: true
+      fixed_ips:
+        - subnet: { get_resource: subnet }
+          ip_address: { get_param: build_rocky_ip }
+      security_groups: [default]
+
+  rocky:
+    type: OS::Nova::Server
+    properties:
+      name: build-rocky
+      flavor: { get_param: flavor }
+      image: { get_param: rocky_image }
+      key_name: { get_param: key_name }
+      networks: [{ port: { get_resource: rocky_port } }]
+
+
+  # ================= Bastion =================
+
+  bastion_port:
+    type: OS::Neutron::Port
+    properties:
+      name: bastion-port
+      network: { get_resource: net }
+      port_security_enabled: true
+      fixed_ips:
+        - subnet: { get_resource: subnet }
+          ip_address: { get_param: bastion_ip }
+      security_groups: [default]
+
+  bastion:
+    type: OS::Nova::Server
+    properties:
+      name: bastion
+      flavor: { get_param: flavor }
+      image: { get_param: debian_image }
+      key_name: { get_param: key_name }
+      networks: [{ port: { get_resource: bastion_port } }]
+
+
+  bastion_fip_assoc:
+    type: OS::Nova::FloatingIPAssociation
+    properties:
+      server_id: { get_resource: bastion }
+      floating_ip: { get_param: bastion_floating_ip }
+
+
+outputs:
+  build_debian_ip:
+    description: "IP of the Debian build VM"
+    value: { get_attr: [debian, first_address] }
+  build_rocky_ip:
+    description: "IP of the RockyLinux build VM"
+    value: { get_attr: [rocky, first_address] }
+  bastion_fip:
+    description: "Floating IP of the bastion"
+    value: { get_param: bastion_floating_up }

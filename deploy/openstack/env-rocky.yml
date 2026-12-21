@@ -1,0 +1,23 @@
+parameters:
+  image:              Rocky-9-GenericCloud-ifb-native-2026-11-13
+  #
+  net_name:           rocky-net
+  subnet_name:        rocky-subnet
+  sg_mq_name:         rocky-sg-mq
+  ip_range:           10.181.41.0/24
+  #
+  mq_ip:              10.181.41.100
+  ingesters_ip:       10.181.41.101
+  archivers_ip:       10.181.41.102
+  vault_db_ip:        10.181.41.103
+  distribution_ip:    10.181.41.200
+  #
+  mq_name:            rocky-mq
+  ingesters_name:     rocky-ingesters
+  archivers_name:     rocky-archivers
+  vault_db_name:      rocky-vault-db
+  distribution_name:  rocky-distribution
+  #
+  backup_volume_name: rocky-backup
+  # staging_share_name: staging
+  # vault_share_name:   vault

@@ -1,0 +1,23 @@
+parameters:
+  image:              debian-13-ifb-native-2026-11-30
+  #
+  net_name:           debian-net
+  subnet_name:        debian-subnet
+  sg_mq_name:         debian-sg-mq
+  ip_range:           10.181.40.0/24
+  #
+  mq_ip:              10.181.40.100
+  ingesters_ip:       10.181.40.101
+  archivers_ip:       10.181.40.102
+  vault_db_ip:        10.181.40.103
+  distribution_ip:    10.181.40.200
+  #
+  mq_name:            debian-mq
+  ingesters_name:     debian-ingesters
+  archivers_name:     debian-archivers
+  vault_db_name:      debian-vault-db
+  distribution_name:  debian-distribution
+  #
+  backup_volume_name: debian-backup
+  # staging_share_name: staging
+  # vault_share_name:   vault

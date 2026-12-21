@@ -1,0 +1,192 @@
+heat_template_version: 2018-08-31
+
+description: >
+  LocalEGA infrastructure: common deployment stacks (MQ,
+  ingestion, archive, DB, distribution) with fixed-IP ports, security
+  groups, backup volume and CephFS shares. Attaches its subnet to the
+  existing external router.
+
+parameters:
+  external_router:    { type: string, default: localega-router-external }
+  #
+  key_name:           { type: string, default: daz }
+  image:              { type: string, default: debian-13-ifb-native-2026-11-30 }
+  service_flavor:     { type: string, default: ifb.m4.large }
+  db_flavor:          { type: string, default: ifb.m4.xlarge }
+  availability_zone:  { type: string, default: nova }
+  #
+  net_name:           { type: string, default: demo-net }
+  subnet_name:        { type: string, default: demo-subnet }
+  sg_mq_name:         { type: string, default: demo-sg-mq }
+  ip_range:           { type: string, default: 10.181.50.0/24 }
+  #
+  mq_ip:              { type: string, default: 10.181.50.100 }
+  ingesters_ip:       { type: string, default: 10.181.50.101 }
+  archivers_ip:       { type: string, default: 10.181.50.102 }
+  vault_db_ip:        { type: string, default: 10.181.50.103 }
+  distribution_ip:    { type: string, default: 10.181.50.200 }
+  #
+  mq_name:            { type: string, default: demo-mq }
+  ingesters_name:     { type: string, default: demo-ingesters }
+  archivers_name:     { type: string, default: demo-archivers }
+  vault_db_name:      { type: string, default: demo-vault-db }
+  distribution_name:  { type: string, default: demo-distribution }
+  #
+  backup_volume_name: { type: string, default: demo-backup }
+  backup_volume_type: { type: string, default: ifb.regular }
+  # staging_share_name: { type: string, default: demo-staging }
+  # vault_share_name:   { type: string, default: demo-vault }
+  # share_type:         { type: string, default: ifb.regular }
+
+
+resources:
+
+  # ================= Security groups =================
+  sg_mq:
+    type: OS::Neutron::SecurityGroup
+    properties:
+      name: { get_param: sg_mq_name }
+      description: "Access rules to MQ"
+
+  sg_mq_rule:
+    type: OS::Neutron::SecurityGroupRule
+    properties:
+      security_group: { get_resource: sg_mq }
+      direction: ingress
+      protocol: tcp
+      port_range_min: 5671
+      port_range_max: 5672
+      remote_ip_prefix: { get_param: ip_range }
+
+  # ================= Network =================
+  net:
+    type: OS::Neutron::Net
+    properties:
+      name: { get_param: net_name }
+      value_specs: { provider:network_type: geneve }
+
+  subnet:
+    type: OS::Neutron::Subnet
+    properties:
+      name: { get_param: subnet_name }
+      network: { get_resource: net }
+      cidr: { get_param: ip_range }
+      ip_version: 4
+      enable_dhcp: true
+      # Keep DHCP, the VMs are configured to get their IP that way at boot time
+
+  router_if:
+    type: OS::Neutron::RouterInterface
+    properties:
+      router: { get_param: external_router }
+      subnet: { get_resource: subnet }
+
+  # ================= Instances =================
+  mq:
+    type: OS::Nova::Server
+    properties:
+      name: { get_param: mq_name }
+      flavor: { get_param: service_flavor }
+      image: { get_param: image }
+      key_name: { get_param: key_name }
+      security_groups: [default, { get_resource: sg_mq }]
+      networks:
+        - network: { get_resource: net }
+          subnet: { get_resource: subnet }
+          fixed_ip: { get_param: mq_ip }         
+
+  ingesters:
+    type: OS::Nova::Server
+    properties:
+      name: { get_param: ingesters_name }
+      flavor: { get_param: service_flavor }
+      image: { get_param: image }
+      key_name: { get_param: key_name }
+      security_groups: [default]
+      networks:
+        - network: { get_resource: net }
+          subnet: { get_resource: subnet }
+          fixed_ip: { get_param: ingesters_ip }
+
+  archivers:
+    type: OS::Nova::Server
+    properties:
+      name: { get_param: archivers_name }
+      flavor: { get_param: service_flavor }
+      image: { get_param: image }
+      key_name: { get_param: key_name }
+      security_groups: [default]
+      networks:
+        - network: { get_resource: net }
+          subnet: { get_resource: subnet }
+          fixed_ip: { get_param: archivers_ip }
+
+  db:
+    type: OS::Nova::Server
+    properties:
+      name: { get_param: vault_db_name }
+      flavor: { get_param: db_flavor }
+      image: { get_param: image }
+      key_name: { get_param: key_name }
+      security_groups: [default]
+      networks:
+        - network: { get_resource: net }
+          subnet: { get_resource: subnet }
+          fixed_ip: { get_param: vault_db_ip }
+
+  distribution:
+    type: OS::Nova::Server
+    properties:
+      name: { get_param: distribution_name }
+      flavor: { get_param: db_flavor }
+      image: { get_param: image }
+      key_name: { get_param: key_name }
+      security_groups: [default]
+      networks:
+        - network: { get_resource: net }
+          subnet: { get_resource: subnet }
+          fixed_ip: { get_param: distribution_ip }
+
+  # ================= Volumes =================
+  backup:
+    type: OS::Cinder::Volume
+    properties:
+      name: { get_param: backup_volume_name }
+      description: "Vault backup (debian)"
+      size: 2000
+      volume_type: { get_param: backup_volume_type }
+      availability_zone: { get_param: availability_zone }
+
+  backup_attach:
+    type: OS::Cinder::VolumeAttachment
+    properties:
+      instance_uuid: { get_resource: archivers }
+      volume_id: { get_resource: backup }
+      mountpoint: /dev/vdb
+      # instead of device:
+
+  # staging_share:
+  #   type: OS::Manila::Share
+  #   properties:
+  #     name: { get_param: staging_share_name }
+  #     share_proto: CephFS
+  #     size: 1000
+  #     share_type: { get_param: share_type }
+  #     availability_zone: { get_param: availability_zone }
+
+  # vault_share:
+  #   type: OS::Manila::Share
+  #   properties:
+  #     name: { get_param: vault_share_name }
+  #     share_proto: CephFS
+  #     size: 2000
+  #     share_type: { get_param: share_type }
+  #     availability_zone: { get_param: availability_zone }
+
+
+outputs:
+  mq_ip:        { description: "MQ ip"             , value: { get_attr: [mq, first_address] }           }
+  db_ip:        { description: "Vault DB ip"       , value: { get_attr: [db, first_address] }     }
+  ingesters_ip: { description: "Ingesters ip"      , value: { get_attr: [ingesters, first_address] }    }
+  archivers_ip: { description: "Archivers ip"      , value: { get_attr: [archivers, first_address] }    }
+  dist_ip:      { description: "Distribution VM ip", value: { get_attr: [distribution, first_address] } }
