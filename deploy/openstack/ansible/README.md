@@ -37,12 +37,13 @@ That way, you can connect to the debian/rocky build VMs, without sharing your op
 	ssh lega-build-<debian|rocky> -A
 
 
-Then, do a (shallow) clone of the repo, including submodules:
+Then, do a (shallow) clone of the repo, including submodules, in the `debian/rocky` home directory.
 
 	git clone --depth 1 --recurse-submodules https://github.com/FEGA-France/LocalEGA.git ~/LocalEGA
 	
 	cd ~/LocalEGA/deploy/openstack/ansible
-	# Choose/Create another location if you prefer
+
+If you prefer a different directory, update the `vars` section in `debial.yml/rocky.yml`.
 
 ## Deployments
 

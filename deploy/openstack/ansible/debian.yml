@@ -30,8 +30,8 @@
     # Build parallelism
     make_jobs: 16
 
-    # non-build packages
-    apt_base_packages:
+    apt_packages:
+      # non-build packages
       - ca-certificates
       - git
       - make
@@ -43,10 +43,7 @@
       - libuuid1
       - llvm
       # - python3.14
-
-    # Build-only packages requiring CRB — isolated so you can later
-    # replace this block with a minimal CRB-free set.
-    apt_build_packages:
+      # Build-only packages
       - gcc
       - automake
       - autoconf
@@ -91,17 +88,11 @@
     #     update_cache: true
     #   become: true
 
-    - name: Install base packages
+    - name: Install packages
       ansible.builtin.apt:
-        name: "{{ apt_base_packages }}"
+        name: "{{ apt_packages }}"
         state: present
         install_recommends: true
-      become: true
-
-    - name: Install build packages
-      ansible.builtin.apt:
-        name: "{{ apt_build_packages }}"
-        state: present
       become: true
 
     - name: Clone LocalEGA source repository (recursive, shallow)
