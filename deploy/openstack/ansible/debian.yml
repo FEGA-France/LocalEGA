@@ -1,0 +1,242 @@
+---
+# ============================================================
+# FEGA deployment playbook — three plays:
+#
+#   1. BUILD   on [fega_build]  : generic VM, same OS+arch as the
+#                                 targets, compiles the full stack
+#                                 (converted from the Dockerfile).
+#   2. FETCH   on [fega_build]  : pulls the artifact trees back to the
+#                                 control node's staging dir.
+#   3. DEPLOY  on [fega_targets]: copies each target's own artifact
+#                                 tree, installs only runtime packages
+#                                 (no build env), and verifies the
+#                                 required shared libraries exist.
+#
+# Run as root (no sudo). SSH user/ProxyJump come from ~/.ssh/config.
+#
+# ============================================================
+
+# ------------------------------------------------------------
+# PLAY 1 — build everything on the generic build VM
+# ------------------------------------------------------------
+- name: Build LEGA stack on the build host
+  hosts: lega_build
+  gather_facts: true
+
+  vars_files:
+    - vars/all.yml
+
+  vars:
+    # Directories on the build host
+    install_prefix: /opt/fega
+    # Destination for the cloned repository (shallow, recursive) on the build host.
+    src_root: /var/src
+    repo_root: /var/src/LocalEGA
+    # non-build packages
+    apt_base_packages:
+      - ca-certificates
+      - git
+      - make
+      - bzip2
+      - zlib1g
+      - readline-common
+      - liburing2
+      - libcap2
+      - libuuid1
+      - llvm
+      # - python3.14
+
+    # Build-only packages requiring CRB — isolated so you can later
+    # replace this block with a minimal CRB-free set.
+    apt_build_packages:
+      - gcc
+      - automake
+      - autoconf
+      - libtool
+      - cmake
+      - pkg-config
+      - build-essential
+      - zlib1g-dev
+      - libssl-dev
+      - libreadline-dev
+      - liburing-dev
+      - libcap-dev
+      - llvm-dev
+      - clang
+      - bison
+      - flex
+      - uuid-dev 
+      - libsystemd-dev
+      - meson
+      - ninja-build
+      # - python3.14-dev
+      # - python3.14-venv
+
+  tasks:
+
+    - name: Add ll alias for the user
+      ansible.builtin.lineinfile:
+        path: /home/debian/.bashrc
+        line: "alias ll='ls -la'"
+        state: present
+
+    - name: Update all packages
+      ansible.builtin.apt:
+        name: "*"
+        state: latest
+        update_cache: true
+      become: true
+
+    - name: Install base packages
+      ansible.builtin.apt:
+        name: "{{ apt_base_packages }}"
+        state: present
+        install_recommends: true
+      become: true
+
+    - name: Install build packages
+      ansible.builtin.apt:
+        name: "{{ apt_build_packages }}"
+        state: present
+      become: true
+
+    # - name: Install runtime shared-library packages
+    #   ansible.builtin.apt:
+    #     name: "{{ runtime_packages }}"
+    #     state: present
+
+    - name: create src directory
+      ansible.builtin.file:
+        path: "{{ src_root }}"
+        state: directory
+        mode: "0755"
+        owner: debian
+      become: true
+
+    - name: Clone LocalEGA source repository (recursive, shallow)
+      tags: git
+      ansible.builtin.git:
+        repo: "git@github.com:FEGA-France/LocalEGA.git"
+        dest: "{{ repo_root }}"
+        version: master
+        depth: 1
+        recursive: true
+        accept_newhostkey: yes
+        # Use: export ANSIBLE_SSH_ARGS="-o ForwardAgent=yes"
+        # to take advantage of agent forwarding.
+        # That way, you don't expose your github key (must load it with ssh-add)
+        force: true
+
+    # --- Compile -------------------------------------------------
+    - name: Libsodium
+      tags: libsodium
+      ansible.builtin.import_tasks: tasks/libsodium.yml
+
+    - name: Librabbitmq
+      tags: librabbitmq
+      ansible.builtin.import_tasks: tasks/librabbitmq.yml
+
+    - name: Postgres
+      tags: postgres
+      ansible.builtin.import_tasks: tasks/postgres.yml
+
+    - name: pg_crypt4gh
+      tags: pg_crypt4gh
+      ansible.builtin.import_tasks: tasks/pg_crypt4gh.yml
+
+    - name: pg_amqp
+      tags: pg_amqp
+      ansible.builtin.import_tasks: tasks/pg_amqp.yml
+
+    - name: libfuse
+      tags: libfuse
+      ansible.builtin.import_tasks: tasks/libfuse.yml
+
+    - name: fega.fs
+      tags: fega_fs
+      ansible.builtin.import_tasks: tasks/fega_fs.yml
+
+    # # --- Python virtualenv ----------------------------------------
+    # - name: Create Python virtualenv
+    #   ansible.builtin.command:
+    #     cmd: python3.14 -m venv {{ install_prefix }}/venv
+    #     creates: "{{ install_prefix }}/venv/bin/python"
+
+    # - name: Install Python requirements into venv
+    #   ansible.builtin.pip:
+    #     requirements: "{{ repo_root }}/src/ingestion/requirements.txt"
+    #     virtualenv: "{{ install_prefix }}/venv"
+
+
+# # ------------------------------------------------------------
+# # PLAY 2 — fetch the artifact trees from the build host
+# #         to the control node's staging directory
+# # ------------------------------------------------------------
+# - name: Fetch built artifacts from the build host
+#   hosts: lega_build
+#   become: false
+#   gather_facts: false
+
+#   tasks:
+#     - name: Fetch artifact trees to control node
+#       ansible.builtin.fetch:
+#         src: "{{ item }}"
+#         dest: "{{ artifact_staging }}/"
+#         flat: false
+#       loop: "{{ build_artifacts }}"
+
+
+# # ------------------------------------------------------------
+# # PLAY 3 — deploy each target's own artifact tree, install only
+# #          runtime packages (no build env), verify runtime libs
+# # ------------------------------------------------------------
+# - name: Deploy artifacts and verify runtime libraries on sub-targets
+#   hosts: lega_targets
+#   become: false
+#   gather_facts: true
+
+#   tasks:
+#     - name: Assert OS and architecture match the build host
+#       ansible.builtin.assert:
+#         that:
+#           - ansible_facts['distribution'] == hostvars[build_host_name]['ansible_facts']['distribution']
+#           - ansible_facts['architecture'] == hostvars[build_host_name]['ansible_facts']['architecture']
+#         fail_msg: >-
+#           OS/arch mismatch: build host is
+#           {{ hostvars[build_host_name]['ansible_facts']['distribution'] }}/{{ hostvars[build_host_name]['ansible_facts']['architecture'] }},
+#           this target is {{ ansible_facts['distribution'] }}/{{ ansible_facts['architecture'] }}.
+#           Artifacts may not be compatible.
+
+#     - name: Install runtime shared-library packages (no CRB, no build env)
+#       ansible.builtin.dnf:
+#         name: "{{ runtime_packages }}"
+#         state: present
+
+#     - name: Install target-specific base packages
+#       ansible.builtin.dnf:
+#         name: "{{ target_packages }}"
+#         state: present
+#       when: target_packages | length > 0
+
+#     - name: Deploy this target's artifact tree
+#       ansible.builtin.copy:
+#         src: "{{ artifact_staging }}{{ item }}"
+#         dest: "{{ item }}"
+#         mode: preserve
+#       loop: "{{ artifact_paths }}"
+
+#     - name: Check required runtime shared libraries
+#       ansible.builtin.stat:
+#         path: "{{ item }}"
+#       loop: "{{ required_runtime_libs }}"
+#       register: runtime_lib_check
+
+#     - name: Fail if any required runtime library is missing
+#       ansible.builtin.assert:
+#         that:
+#           - runtime_lib_check.results | selectattr('stat.exists', 'equalto', false) | list | length == 0
+#         fail_msg: >-
+#           Missing runtime libraries on {{ inventory_hostname }}:
+#           {{ runtime_lib_check.results | selectattr('stat.exists', 'equalto', false) | map(attribute='item') | list | join(', ') }}
+#         success_msg: "All required runtime libraries present on {{ inventory_hostname }}"
+#       when: required_runtime_libs | length > 0

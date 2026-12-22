@@ -1,0 +1,44 @@
+# Common variables for build host and targets
+
+# Directories on the build host
+install_prefix: /opt/fega
+
+# Destination for the cloned repository (shallow, recursive) on the build host.
+src_root: /var/src
+repo_root: /var/src/LocalEGA
+
+# Build parallelism
+make_jobs: 16
+
+# Artifact trees fetched from the build host and offered to the targets
+build_artifacts:
+  - /opt/fega/postgres
+  - /opt/fega/sbin
+  - /opt/fega/venv
+
+# Local staging dir on the Ansible control node (fetched artifacts)
+artifact_staging: "{{ playbook_dir }}/artifacts"
+
+# The build host (first member of [fega_build])
+build_host_name: "{{ groups['fega_build'][0] }}"
+
+# Runtime shared-library packages (base repos, no CRB, no build env).
+#   openssl-libs  -> libcrypto.so.3, libssl.so.3   (fega.fs + postgres)
+#   libcap        -> libcap.so.2                    (fega.fs)
+#   zlib          -> libz.so.1                      (fega.fs + postgres)
+#   zstd-libs     -> libzstd.so.1                   (postgres)
+#   systemd-libs  -> libsystemd.so.0                (postgres)
+#   libgcrypt     -> libgcrypt.so.20                (postgres)
+#   libgpg-error  -> libgpg-error.so.0              (postgres)
+#   xz-libs       -> liblzma.so.5                   (postgres)
+#   lz4           -> liblz4.so.1                    (postgres)
+runtime_packages:
+  - openssl-libs
+  - libcap
+  - zlib
+  - zstd-libs
+  - systemd-libs
+  - libgcrypt
+  - libgpg-error
+  - xz-libs
+  - lz4

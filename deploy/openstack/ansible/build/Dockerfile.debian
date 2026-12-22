@@ -153,6 +153,7 @@ COPY libfuse /var/src/libfuse
 RUN mkdir /var/src/libfuse/build
 WORKDIR /var/src/libfuse/build
 RUN meson setup --prefix /opt/fega/libfuse \
+                --libdir /opt/fega/libfuse/lib \
                 --buildtype=release \
                 --prefer-static \
                 --default-library static \

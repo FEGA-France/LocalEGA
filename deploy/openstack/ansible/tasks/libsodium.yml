@@ -1,0 +1,36 @@
+- name: Libsodium — autoreconf
+  ansible.builtin.command:
+    cmd: autoreconf -i --force
+    chdir: "{{ repo_root }}/src/vault-db/deps/libsodium"
+  changed_when: true
+
+- name: Libsodium — configure
+  ansible.builtin.command:
+    cmd: >-
+      ./configure 
+      --prefix={{ install_prefix }}/libsodium 
+      --enable-opt 
+      --disable-shared 
+      --enable-static 
+      --with-pic
+    chdir: "{{ repo_root }}/src/vault-db/deps/libsodium"
+    creates: "{{ repo_root }}/src/vault-db/deps/libsodium/Makefile"
+
+- name: Libsodium — make
+  ansible.builtin.command:
+    cmd: make -j{{ make_jobs }}
+    chdir: "{{ repo_root }}/src/vault-db/deps/libsodium"
+  changed_when: true
+
+- name: Libsodium — make check
+  ansible.builtin.command:
+    cmd: make -j{{ make_jobs }} check
+    chdir: "{{ repo_root }}/src/vault-db/deps/libsodium"
+  changed_when: true
+
+- name: Libsodium — make install
+  ansible.builtin.command:
+    cmd: make install
+    chdir: "{{ repo_root }}/src/vault-db/deps/libsodium"
+    creates: "{{ install_prefix }}/libsodium/lib/libsodium.a"
+  become: true

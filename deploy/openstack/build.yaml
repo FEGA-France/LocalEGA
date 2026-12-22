@@ -20,7 +20,8 @@ parameters:
     default: Rocky-9-GenericCloud-ifb-native-2026-11-13
   flavor:
     type: string
-    default: ifb.tr.medium
+    # default: ifb.tr.medium
+    default: ifb.tr.2xlarge # more CPUs
   ip_range:
     type: string
     default: 10.181.39.0/24

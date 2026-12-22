@@ -1,0 +1,32 @@
+- name: librabbitmq — create build directory
+  ansible.builtin.file:
+    path: "{{ repo_root }}/src/vault-db/deps/librabbitmq/build"
+    state: directory
+    mode: "0755"
+
+- name: librabbitmq — cmake configure
+  ansible.builtin.command:
+    cmd: >-
+      cmake 
+      -DCMAKE_INSTALL_PREFIX={{ install_prefix }}/librabbitmq 
+      -DBUILD_SHARED_LIBS=OFF
+      -DBUILD_STATIC_LIBS=ON 
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON 
+      ..
+    chdir: "{{ repo_root }}/src/vault-db/deps/librabbitmq/build"
+    creates: "{{ repo_root }}/src/vault-db/deps/librabbitmq/build/Makefile"
+
+- name: librabbitmq — cmake build & install
+  ansible.builtin.command:
+    cmd: cmake --build . --config Release --target install
+    chdir: "{{ repo_root }}/src/vault-db/deps/librabbitmq/build"
+    creates: "{{ install_prefix }}/librabbitmq/lib/librabbitmq.a"
+  become: true
+
+- name: librabbitmq — symlink lib64 → lib if needed
+  ansible.builtin.file:
+    src: lib64
+    dest: "{{ install_prefix }}/librabbitmq/lib"
+    state: link
+  when: ansible_facts.fs_info["/opt/fega/librabbitmq/lib64"] is defined
+  become: true

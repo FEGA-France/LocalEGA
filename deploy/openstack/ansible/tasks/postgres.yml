@@ -1,0 +1,88 @@
+- name: PostgreSQL — create build directory
+  ansible.builtin.file:
+    path: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build"
+    state: directory
+    mode: "0755"
+
+- name: PostgreSQL — configure
+  ansible.builtin.command:
+    cmd: >-
+      ../configure --prefix={{ install_prefix }}/postgres
+      --with-systemd 
+      --with-ssl=openssl 
+      --with-llvm 
+      --with-readline 
+      --without-libedit-preferred 
+      --disable-nls 
+      --without-zstd 
+      --without-gssapi 
+      --without-pam 
+      --without-bsd-auth 
+      --without-ldap 
+      --without-bonjour 
+      --without-selinux 
+      --without-icu 
+      --without-tcl 
+      --without-perl 
+      --without-python 
+      --without-libxml 
+      --without-libxslt 
+      --with-extra-version=LEGA 
+      --disable-debug 
+      --disable-cassert 
+      --disable-dtrace 
+      --disable-profiling
+    chdir: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build"
+    creates: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build/Makefile"
+
+- name: PostgreSQL — make world-bin
+  ansible.builtin.command:
+    cmd: make -j{{ make_jobs }} world-bin
+    chdir: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build"
+  changed_when: true
+  async: 7200      # give it up to 2 h
+  poll: 30         # Ansible checks every 30 s
+  register: pg_build
+
+- name: PostgreSQL — install world-bin
+  ansible.builtin.command:
+    cmd: make install-world-bin
+    chdir: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build"
+    creates: "{{ install_prefix }}/postgres/bin/postgres"
+  become: true
+  register: pg_build_status
+  until: pg_build_status.finished
+  retries: 240
+  delay: 30
+
+###############################################################
+# to watch progress live (since Ansible won't stream it):
+# build to a log and poll a sentinel
+###############################################################
+
+# - name: PostgreSQL — make world-bin (logged, background)
+#   ansible.builtin.shell:
+#     cmd: >-
+#       nohup sh -c 'make -j{{ make_jobs }} world-bin && touch pg_build.done'
+#       > ~/ansible.log 2>&1 &
+#   args:
+#     chdir: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build"
+#   async: 0
+#   poll: 0
+#   changed_when: true
+
+# - name: PostgreSQL — wait until build finished
+#   ansible.builtin.stat:
+#     path: pg_build.done
+#   register: pg_done
+#   until: pg_done.stat.exists
+#   retries: 360
+#   delay: 10
+
+# - name: PostgreSQL — show last build log lines
+#   ansible.builtin.command: tail -n 20 ansible.log
+#   register: pg_log
+#   changed_when: false
+
+# - ansible.builtin.debug:
+#     var: pg_log.stdout_lines

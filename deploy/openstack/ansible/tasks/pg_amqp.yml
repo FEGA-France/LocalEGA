@@ -1,0 +1,17 @@
+- name: pg_amqp — make
+  ansible.builtin.command:
+    cmd: make
+    chdir: "{{ repo_root }}/src/vault-db/deps/pg_amqp"
+    creates: "{{ repo_root }}/src/vault-db/deps/pg_amqp/pg_amqp.so"
+  changed_when: true
+  environment:
+    PATH: "{{ install_prefix }}/postgres/bin:{{ ansible_facts['env']['PATH'] }}"
+    PKG_CONFIG_PATH: "{{ install_prefix }}/librabbitmq/lib/pkgconfig"
+
+- name: pg_amqp — make install
+  ansible.builtin.command:
+    cmd: make install
+    chdir: "{{ repo_root }}/src/vault-db/deps/pg_amqp"
+  environment:
+    PATH: "{{ install_prefix }}/postgres/bin:{{ ansible_facts['env']['PATH'] }}"
+  become: true

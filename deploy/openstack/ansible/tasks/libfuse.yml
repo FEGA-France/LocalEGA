@@ -1,0 +1,36 @@
+- name: libfuse — create build directory
+  ansible.builtin.file:
+    path: "{{ repo_root }}/deploy/openstack/ansible/build/libfuse/build"
+    state: directory
+    mode: "0755"
+
+- name: libfuse — meson setup
+  ansible.builtin.command:
+    cmd: >-
+      meson setup 
+      --prefix {{ install_prefix }}/libfuse 
+      --libdir {{ install_prefix }}/libfuse/lib 
+      --buildtype=release 
+      --prefer-static 
+      --default-library static 
+      --strip 
+      -D disable-mtab=true 
+      -D examples=false 
+      -D tests=false 
+      -D utils=false 
+      ..
+    chdir: "{{ repo_root }}/deploy/openstack/ansible/build/libfuse/build"
+    creates: "{{ repo_root }}/deploy/openstack/ansible/build/libfuse/build/build.ninja"
+
+- name: libfuse — ninja build
+  ansible.builtin.command:
+    cmd: ninja
+    chdir: "{{ repo_root }}/deploy/openstack/ansible/build/libfuse/build"
+  changed_when: true
+
+- name: libfuse — ninja install
+  ansible.builtin.command:
+    cmd: ninja install
+    chdir: "{{ repo_root }}/deploy/openstack/ansible/build/libfuse/build"
+    creates: "{{ install_prefix }}/libfuse/lib/libfuse3.a"
+  become: true

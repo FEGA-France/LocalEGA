@@ -1,0 +1,17 @@
+- name: pg_crypt4gh — make
+  ansible.builtin.command:
+    cmd: make
+    chdir: "{{ repo_root }}/src/vault-db/deps/pg_crypt4gh"
+    creates: "{{ repo_root }}/src/vault-db/deps/pg_crypt4gh/pg_crypt4gh.so"
+  changed_when: true
+  environment:
+    PATH: "{{ install_prefix }}/postgres/bin:{{ ansible_facts['env']['PATH'] }}"
+    PKG_CONFIG_PATH: "{{ install_prefix }}/libsodium/lib/pkgconfig"
+
+- name: pg_crypt4gh — make install
+  ansible.builtin.command:
+    cmd: make install
+    chdir: "{{ repo_root }}/src/vault-db/deps/pg_crypt4gh"
+  environment:
+    PATH: "{{ install_prefix }}/postgres/bin:{{ ansible_facts['env']['PATH'] }}"
+  become: true
