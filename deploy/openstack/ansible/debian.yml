@@ -17,7 +17,8 @@
 # PLAY 1 — build everything on the generic build VM
 # ------------------------------------------------------------
 - name: Build LEGA stack on the build host
-  hosts: lega_build
+  hosts: localhost
+  connection: local
   gather_facts: true # needed for ansible_facts['env']
 
   vars:
@@ -75,12 +76,6 @@
         line: "alias ll='ls -la'"
         state: present
 
-    - name: Copy .ssh/config file
-      ansible.builtin.copy:
-        src: vars/ssh.config.debian
-        dest: "{{ ansible_facts['env']['HOME'] }}/.ssh/config"
-        mode: '0600'
-
     # - name: Update all packages
     #   ansible.builtin.apt:
     #     name: "*"
@@ -95,20 +90,36 @@
         install_recommends: true
       become: true
 
-    - name: Clone LocalEGA source repository (recursive, shallow)
-      tags: git
-      ansible.builtin.git:
-        repo: "git@github.com:FEGA-France/LocalEGA.git"
-        dest: "{{ repo_root }}"
-        version: master
-        depth: 1
-        recursive: true
-        accept_newhostkey: yes
-        # Use: export ANSIBLE_SSH_ARGS="-o ForwardAgent=yes"
-        # to take advantage of agent forwarding.
-        # That way, you don't expose your github key (must load it with ssh-add)
-        force: true
-      when: ansible_connection != 'local'
+    - name: Load parameters
+      ansible.builtin.include_vars:
+        file: ../env-debian.yml
+        name: p
+
+    - name: Copy .ssh/config file
+      ansible.builtin.copy:
+        dest: "{{ ansible_facts['env']['HOME'] }}/.ssh/config"
+        mode: '0600'
+        content: | 
+          Host lega-*
+               Port 22
+               UserKnownHostsFile /dev/null
+               StrictHostKeyChecking no
+               User debian
+
+          Host lega-mq
+               hostname {{ p.mq_ip }}
+          
+          Host lega-ingestion
+               hostname {{ p.ingesters_ip }}
+          
+          Host lega-archive
+               hostname {{ p.archivers_ip }}
+          
+          Host lega-db
+               hostname {{ p.vault_db_ip }}
+          
+          Host lega-dist
+               hostname {{ p.distribution_ip }}
 
     # --- Compile -------------------------------------------------
     - name: Libsodium
@@ -151,6 +162,74 @@
     #     virtualenv: "{{ install_prefix }}/venv"
 
 
+- name: Install RabbitMQ
+  hosts: lega-mq
+  become: true
+
+  vars_file:
+    - vars/lega.yml
+
+  tasks:
+    - name: Require FEGA_CONNECTION and MQ_PASSWORD
+      ansible.builtin.assert:
+        that:
+          - FEGA_CONNECTION is defined
+          - MQ_PASSWORD is defined
+        fail_msg: "Set FEGA_CONNECTION and MQ_PASSWORD (e.g. via -e or group_vars)"
+
+    - name: Install rabbitmq-server
+      ansible.builtin.apt:
+        name: rabbitmq-server
+        state: present
+        update_cache: true
+
+    - name: Hash MQ_PASSWORD with rabbitmqctl
+      ansible.builtin.command:
+        cmd: rabbitmqctl hash_password {{ MQ_PASSWORD }}
+      register: mq_hash
+      changed_when: false
+      no_log: true          # hides the command line (contains MQ_PASSWORD) and output
+
+    - name: Copy enabled_plugins
+      ansible.builtin.copy:
+        src: "{{ repo_root }}/src/mq/conf/enabled_plugins"
+        dest: "/etc/rabbitmq/enabled_plugins"
+        owner: rabbitmq
+        group: rabbitmq
+        mode: "0644"
+
+    - name: Copy rabbitmq.conf
+      ansible.builtin.copy:
+        src: "{{ repo_root }}/src/mq/conf/rabbitmq.conf"
+        dest: /etc/rabbitmq/rabbitmq.conf
+        owner: rabbitmq
+        group: rabbitmq
+        mode: "0644"
+
+    - name: Render definitions.json from template (sed)
+      ansible.builtin.shell:
+        cmd: |
+          sed -e 's|__FEGA_CONNECTION__|{{ FEGA_CONNECTION }}|g' \
+              -e 's|__MQ_PASSWORD_HASH__|{{ mq_hash.stdout }}|g' \
+              "{{ repo_root }}/src/mq/conf/definitions.tmpl.json" > /etc/rabbitmq/definitions.json
+      args:
+        creates: /etc/rabbitmq/definitions.json
+      no_log: true # command line contains FEGA_CONNECTION and the hash
+      become: true # run as root to write to /etc/rabbitmq
+
+    - name: Lock down definitions.json
+      ansible.builtin.file:
+        path: /etc/rabbitmq/definitions.json
+        owner: rabbitmq
+        group: rabbitmq
+        mode: "0640"
+      become: true # root updates the ownership
+
+    - name: Enable and restart rabbitmq-server
+      ansible.builtin.systemd_service:
+        name: rabbitmq-server
+        enabled: true
+        state: restarted
 
 # - name: Deploy artifacts to targets
 #   hosts: target_vms            # inventory group on the build VM

@@ -1,0 +1,13 @@
+
+# Your rabbitmq (local)admin user
+mq_password: secret
+
+# The granted connection to the FEGA broker
+# Contact the IFB/FEGA administrator to get the MQ username/password/vhost credentials
+# Replace <user>, <password> and <vhost>
+fega_connection: amqps://<user>:<password>@mq.fega-dev.france-bioinformatique.fr/<vhost>?verify=verify_none
+
+# The FEGA-inbox connection to the Inbox interface
+# Contact the IFB/FEGA administrator to get the FEGA-inbox username/password credentials
+# Replace <user>, <password> and <vhost>
+inbox_connection: https://<user>:<password>@inbox.fega-dev.france-bioinformatique.fr

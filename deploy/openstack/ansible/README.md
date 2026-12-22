@@ -47,12 +47,18 @@ If you prefer a different directory, update the `vars` section in `debial.yml/ro
 
 ## Deployments
 
+Update the `vars/lega.yml` file, with your FEGA settings:
+
+	mq_password: ...
+	fega_connection: ...
+	inbox_connection: ...
+
 Run the playbooks per respective environment:
 
-	ansible-playbook -i hosts.debian.ini debian.yml
-	ansible-playbook -i hosts.rocky.ini  rocky.yml
+	ansible-playbook debian.yml
+	ansible-playbook  rocky.yml
 
 They use a local connection, build locally, and ships compiled code to
 the target VMs over ssh.
 
-The playbooks install a specific `~/.ssh/config` file on the build VM.
+The playbooks install a specific `~/.ssh/config` file on the build VM, to use aliases in the inventory.
