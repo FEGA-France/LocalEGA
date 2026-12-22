@@ -1,14 +1,5 @@
 # Common variables for build host and targets
 
-# Directories on the build host
-install_prefix: /opt/fega
-
-# Destination for the cloned repository (shallow, recursive) on the build host.
-src_root: /var/src
-repo_root: /var/src/LocalEGA
-
-# Build parallelism
-make_jobs: 16
 
 # Artifact trees fetched from the build host and offered to the targets
 build_artifacts:

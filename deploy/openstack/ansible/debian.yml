@@ -20,15 +20,17 @@
   hosts: lega_build
   gather_facts: true # needed for ansible_facts['env']
 
-  vars_files:
-    - vars/all.yml
-
   vars:
     # Directories on the build host
     install_prefix: /opt/fega
+
     # Destination for the cloned repository (shallow, recursive) on the build host.
     src_root: /var/src
     repo_root: /var/src/LocalEGA
+
+    # Build parallelism
+    make_jobs: 16
+
     # non-build packages
     apt_base_packages:
       - ca-certificates
