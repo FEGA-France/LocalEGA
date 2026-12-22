@@ -15,6 +15,9 @@ The external router and floating IP are pre-created.
 
 Provision the build environment with the [Heat template](build.yaml). The stack is named `build`, boots a Debian 13 VM and a RockyLinux 9 VM. They are both on the same `build-net` network.
 
+	# Source your openstack credentials
+	source ~/.openstack-lega.rc
+	
 	openstack stack create -t build.yaml build
 
 ![build stack](img/build-stack.png)
