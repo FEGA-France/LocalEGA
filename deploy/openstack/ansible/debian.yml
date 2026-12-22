@@ -80,7 +80,7 @@
     - name: Copy .ssh/config file
       ansible.builtin.copy:
         src: vars/ssh.config.debian
-        dest: "{{ ansible_facts['env']['HOME'] }}"/.ssh/config
+        dest: "{{ ansible_facts['env']['HOME'] }}/.ssh/config"
         mode: '0600'
 
     # - name: Update all packages

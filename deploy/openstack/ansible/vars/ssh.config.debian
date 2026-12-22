@@ -1,0 +1,28 @@
+##############################################################
+## VMs @ IFB - LEGA (Debian 9)
+##############################################################
+
+Host lega-*
+     Port 22
+     UserKnownHostsFile /dev/null
+     StrictHostKeyChecking no
+
+Host lega-mq-debian
+     hostname 10.181.40.100
+     User debian
+
+Host lega-ingestion-debian
+     hostname 10.181.40.101
+     User debian
+
+Host lega-archive-debian
+     hostname 10.181.40.102
+     User debian
+
+Host lega-db-debian
+     hostname 10.181.40.103
+     User debian
+
+Host lega-dist-debian
+     hostname 10.181.40.200
+     User debian

@@ -1,0 +1,28 @@
+##############################################################
+## VMs @ IFB - LEGA (RockyLinux 9)
+##############################################################
+
+Host lega-*
+     Port 22
+     UserKnownHostsFile /dev/null
+     StrictHostKeyChecking no
+
+Host lega-mq-rocky
+     hostname 10.181.41.100
+     User rocky
+
+Host lega-ingestion-rocky
+     hostname 10.181.41.101
+     User rocky
+
+Host lega-archive-rocky
+     hostname 10.181.41.102
+     User rocky
+
+Host lega-db-rocky
+     hostname 10.181.41.103
+     User rocky
+
+Host lega-dist-rocky
+     hostname 10.181.41.200
+     User rocky
