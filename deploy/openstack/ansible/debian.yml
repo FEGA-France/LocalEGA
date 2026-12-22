@@ -1,13 +1,6 @@
 ---
 # ============================================================
-# FEGA deployment playbook — 2 plays:
-#
-#   1. BUILD   on [lega_build]  : generic VM, same OS+arch as the
-#                                 targets, compiles the full stack
-#   2. DEPLOY  on [lega_targets]: copies each target's own artifact
-#                                 tree, installs only runtime packages
-#                                 (no build env), and verifies the
-#                                 required shared libraries exist.
+# FEGA deployment playbook:
 #
 # Doesn't run as root.
 #
@@ -39,11 +32,11 @@
       - bzip2
       - zlib1g
       - readline-common
-      - liburing2
+      # - liburing2
       - libcap2
       - libuuid1
       - llvm
-      # - python3.14
+      # - python3
       # Build-only packages
       - gcc
       - automake
@@ -55,7 +48,7 @@
       - zlib1g-dev
       - libssl-dev
       - libreadline-dev
-      - liburing-dev
+      # - liburing-dev
       - libcap-dev
       - llvm-dev
       - clang
@@ -65,8 +58,8 @@
       - libsystemd-dev
       - meson
       - ninja-build
-      # - python3.14-dev
-      # - python3.14-venv
+      # - python3-dev  # Debian 13 (Trixie)
+      # - python3-venv # ships with python 3.13
 
   tasks:
 
@@ -147,20 +140,46 @@
       ansible.builtin.import_tasks: tasks/libfuse.yml
 
     - name: fega.fs
-      tags: fega_fs
+      tags: fega.fs
       ansible.builtin.import_tasks: tasks/fega_fs.yml
 
-    # # --- Python virtualenv ----------------------------------------
-    # - name: Create Python virtualenv
-    #   ansible.builtin.command:
-    #     cmd: python3.14 -m venv {{ install_prefix }}/venv
-    #     creates: "{{ install_prefix }}/venv/bin/python"
+    # --- Python virtualenv ----------------------------------------
+    - name: Create Python virtualenv
+      tags: py
+      ansible.builtin.command:
+        cmd: "python3 -m venv {{ install_prefix }}/venv"
+        creates: "{{ install_prefix }}/venv/bin/python"
+      become: true
 
-    # - name: Install Python requirements into venv
-    #   ansible.builtin.pip:
-    #     requirements: "{{ repo_root }}/src/ingestion/requirements.txt"
-    #     virtualenv: "{{ install_prefix }}/venv"
+    - name: Install Python requirements into venv
+      tags: py
+      ansible.builtin.pip:
+        requirements: "{{ repo_root }}/src/ingestion/requirements.txt"
+        virtualenv: "{{ install_prefix }}/venv"
+      become: true
 
+    - name: Copy ingestion code
+      tags: py
+      ansible.builtin.copy:
+        src: "{{ repo_root }}/src/ingestion/code/"
+        dest: "{{ install_prefix }}/lega"
+      become: true
+
+    - name: Create a compressed archives
+      tags:
+        - py
+        - py-tar
+      community.general.archive:
+        path: "{{ install_prefix }}/{{ item }}"
+        dest: "{{ install_prefix }}/{{ item }}.tar.gz"
+        format: gz
+      loop: [venv, lega]
+      become: true
+        
+
+# ------------------------------------------------------------
+# PLAY 2 — Rabbit MQ
+# ------------------------------------------------------------
 
 - name: RabbitMQ
   hosts: lega-mq
@@ -173,72 +192,61 @@
     repo_root: /home/debian/LocalEGA
 
   tasks:
+    - name: Update all packages
+      ansible.builtin.apt:
+        upgrade: true
+        update_cache: true
+        cache_valid_time: 86400 #One day
+      become: true
+
     - name: Install RabbitMQ
       tags: mq
       ansible.builtin.import_tasks: tasks/mq.yml
 
+# ------------------------------------------------------------
+# PLAY 3 — Python app
+# ------------------------------------------------------------
 
-# - name: Deploy artifacts to targets
-#   hosts: target_vms            # inventory group on the build VM
-#   gather_facts: false
-#   tasks:
-#     - name: Copy compiled tree
-#       ansible.builtin.copy:
-#         src: "{{ install_prefix }}/"
-#         dest: "{{ install_prefix }}/"
-#         mode: preserve
+- name: Deploy Python code
+  hosts: [lega-mq, lega-ingestion, lega-archive]
+  become: true
+  tags: py-app
 
-# # ------------------------------------------------------------
-# # PLAY 3 — deploy each target's own artifact tree, install only
-# #          runtime packages (no build env), verify runtime libs
-# # ------------------------------------------------------------
-# - name: Deploy artifacts and verify runtime libraries on sub-targets
-#   hosts: lega_targets
-#   become: false
-#   gather_facts: true
+  vars_files:
+    - vars/lega.yml
+  vars:
+    install_prefix: /opt/fega
 
-#   tasks:
-#     - name: Assert OS and architecture match the build host
-#       ansible.builtin.assert:
-#         that:
-#           - ansible_facts['distribution'] == hostvars[build_host_name]['ansible_facts']['distribution']
-#           - ansible_facts['architecture'] == hostvars[build_host_name]['ansible_facts']['architecture']
-#         fail_msg: >-
-#           OS/arch mismatch: build host is
-#           {{ hostvars[build_host_name]['ansible_facts']['distribution'] }}/{{ hostvars[build_host_name]['ansible_facts']['architecture'] }},
-#           this target is {{ ansible_facts['distribution'] }}/{{ ansible_facts['architecture'] }}.
-#           Artifacts may not be compatible.
+  tasks:
+    - name: Install Python code
+      ansible.builtin.import_tasks: tasks/py-app.yml
 
-#     - name: Install runtime shared-library packages (no CRB, no build env)
-#       ansible.builtin.dnf:
-#         name: "{{ runtime_packages }}"
-#         state: present
+    - name: Copy liburing over
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ item }}"
+      with_fileglob:
+        - "/usr/lib/x86_64-linux-gnu/liburing-ffi.so.*" # not the .a
+        - "/usr/lib/x86_64-linux-gnu/liburing.so.*"     # not the .a
 
-#     - name: Install target-specific base packages
-#       ansible.builtin.dnf:
-#         name: "{{ target_packages }}"
-#         state: present
-#       when: target_packages | length > 0
+    - name: ldconfig
+      ansible.builtin.shell:
+        cmd: ldconfig -v
 
-#     - name: Deploy this target's artifact tree
-#       ansible.builtin.copy:
-#         src: "{{ artifact_staging }}{{ item }}"
-#         dest: "{{ item }}"
-#         mode: preserve
-#       loop: "{{ artifact_paths }}"
+# ------------------------------------------------------------
+# PLAY 4 — Distribution FEGA.fs
+# ------------------------------------------------------------
 
-#     - name: Check required runtime shared libraries
-#       ansible.builtin.stat:
-#         path: "{{ item }}"
-#       loop: "{{ required_runtime_libs }}"
-#       register: runtime_lib_check
+- name: Distribution FEGA.fs
+  hosts: lega-dist
+  become: true
+  tags: fega.fs
 
-#     - name: Fail if any required runtime library is missing
-#       ansible.builtin.assert:
-#         that:
-#           - runtime_lib_check.results | selectattr('stat.exists', 'equalto', false) | list | length == 0
-#         fail_msg: >-
-#           Missing runtime libraries on {{ inventory_hostname }}:
-#           {{ runtime_lib_check.results | selectattr('stat.exists', 'equalto', false) | map(attribute='item') | list | join(', ') }}
-#         success_msg: "All required runtime libraries present on {{ inventory_hostname }}"
-#       when: required_runtime_libs | length > 0
+  vars:
+    install_prefix: /opt/fega
+
+  tasks:
+    - name: Copy fega.fs over
+      ansible.builtin.copy:
+        src: "{{ install_prefix }}/sbin/"
+        dest: "{{ install_prefix }}/sbin"

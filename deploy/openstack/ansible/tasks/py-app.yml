@@ -1,0 +1,14 @@
+- name: PostgreSQL — create build directory
+  ansible.builtin.file:
+    path: "{{ install_prefix }}"
+    state: directory
+    mode: "0755"
+
+- name: Copy + extract archives
+  ansible.builtin.unarchive:
+    src: "{{ install_prefix }}/{{ item }}.tar.gz"   # on the controller (build VM)
+    dest: "{{ install_prefix }}"                    # on the target VM
+    remote_src: false                               # ship first, uncompress then
+  args:
+    creates: "{{ install_prefix }}/{{ item }}"      # skip if already extracted
+  loop: [venv, lega]
