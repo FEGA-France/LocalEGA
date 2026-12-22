@@ -83,12 +83,12 @@
         dest: "{{ ansible_facts['env']['HOME'] }}"/.ssh/config
         mode: '0600'
 
-    - name: Update all packages
-      ansible.builtin.apt:
-        name: "*"
-        state: latest
-        update_cache: true
-      become: true
+    # - name: Update all packages
+    #   ansible.builtin.apt:
+    #     name: "*"
+    #     state: latest
+    #     update_cache: true
+    #   become: true
 
     - name: Install base packages
       ansible.builtin.apt:
@@ -103,11 +103,6 @@
         state: present
       become: true
 
-    # - name: Install runtime shared-library packages
-    #   ansible.builtin.apt:
-    #     name: "{{ runtime_packages }}"
-    #     state: present
-
     - name: create src directory
       ansible.builtin.file:
         path: "{{ src_root }}"
@@ -115,6 +110,7 @@
         mode: "0755"
         owner: debian
       become: true
+      when: ansible_connection != 'local'
 
     - name: Clone LocalEGA source repository (recursive, shallow)
       tags: git
@@ -129,6 +125,7 @@
         # to take advantage of agent forwarding.
         # That way, you don't expose your github key (must load it with ssh-add)
         force: true
+      when: ansible_connection != 'local'
 
     # --- Compile -------------------------------------------------
     - name: Libsodium

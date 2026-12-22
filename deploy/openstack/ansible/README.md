@@ -5,8 +5,44 @@
 
 [Provision the VMs in openstack](../README.md).
 
-Set up your `.ssh/config` file.  
-You can use the [sample](ssh_config.sample) and adjust accordingly.
+Connect the debian/rocky build VMs using SSH. It's ok to use ssh-add and forward your agent with `-A`.
+
+Create these definitions in your host-machine `~/.ssh/config` file:
+
+```
+Host lega-*
+     Port 22
+     IdentityFile ~/.ssh/fega-france
+     UserKnownHostsFile /dev/null
+     StrictHostKeyChecking no
+
+Host lega-bastion
+     hostname 134.158.248.93
+     User debian
+
+Host lega-* !lega-bastion
+     ProxyJump lega-bastion
+
+Host lega-build-debian
+     hostname 10.181.39.100
+     User debian
+
+Host lega-build-rocky
+     hostname 10.181.39.101
+     User rocky
+```
+
+That way, you can connect to the debian/rocky build VMs, without sharing your openstack key, using:
+
+	ssh lega-build-<debian|rocky> -A
+
+
+Then, do a (shallow) clone of the repo, including submodules:
+
+	git clone --depth 1 --recurse-submodules https://github.com/FEGA-France/LocalEGA.git ~/LocalEGA
+	
+	cd ~/LocalEGA/deploy/openstack/ansible
+	# Choose/Create another location if you prefer
 
 ## Deployments
 
@@ -14,3 +50,8 @@ Run the playbooks per respective environment:
 
 	ansible-playbook -i hosts.debian.ini debian.yml
 	ansible-playbook -i hosts.rocky.ini  rocky.yml
+
+They use a local connection, build locally, and ships compiled code to
+the target VMs over ssh.
+
+The playbooks install a specific `~/.ssh/config` file on the build VM.
