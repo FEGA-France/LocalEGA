@@ -5,14 +5,14 @@
 
 [Provision the VMs in openstack](../README.md).
 
-Connect the debian/rocky build VMs using SSH. It's ok to use ssh-add and forward your agent with `-A`.
+Connect the debian/rocky build VMs using SSH. It's ok to use `ssh-add` and forward your agent with `-A`.
 
 Create these definitions in your host-machine `~/.ssh/config` file:
 
 ```
 Host lega-*
      Port 22
-     IdentityFile ~/.ssh/fega-france
+     IdentityFile ~/.ssh/<your-openstack-lega-key>
      UserKnownHostsFile /dev/null
      StrictHostKeyChecking no
 
