@@ -215,7 +215,6 @@
       args:
         creates: /etc/rabbitmq/definitions.json
       no_log: true # command line contains FEGA_CONNECTION and the hash
-      become: true # run as root to write to /etc/rabbitmq
 
     - name: Lock down definitions.json
       ansible.builtin.file:
@@ -223,7 +222,6 @@
         owner: rabbitmq
         group: rabbitmq
         mode: "0640"
-      become: true # root updates the ownership
 
     - name: Enable and restart rabbitmq-server
       ansible.builtin.systemd_service:

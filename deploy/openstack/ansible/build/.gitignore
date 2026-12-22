@@ -1,1 +1,3 @@
 out
+postgres/build
+libfuse/build
