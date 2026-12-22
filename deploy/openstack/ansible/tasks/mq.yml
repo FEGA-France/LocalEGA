@@ -12,16 +12,16 @@
   changed_when: false
   no_log: true          # hides the command line (contains MQ_PASSWORD) and output
 
-- name: Save MQ password (root-owned)
-  ansible.builtin.copy:
-    dest: /etc/rabbitmq/.passwords
-    content: |
-      # MQ password
-      # User    : admin
-      # Password: {{ mq_password }}
-      # Hash    : {{ mq_hash.stdout }}
-    mode: "0600"
-  no_log: true
+# - name: Save MQ password (root-owned)
+#   ansible.builtin.copy:
+#     dest: /etc/rabbitmq/.passwords
+#     content: |
+#       # MQ password
+#       # User    : admin
+#       # Password: {{ mq_password }}
+#       # Hash    : {{ mq_hash.stdout }}
+#     mode: "0600"
+#   no_log: true
 
 - name: Copy definitions.json (template)
   ansible.builtin.copy:
