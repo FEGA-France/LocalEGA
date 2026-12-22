@@ -1,4 +1,4 @@
-- name: PostgreSQL — create build directory
+- name: create the install directory
   ansible.builtin.file:
     path: "{{ install_prefix }}"
     state: directory

@@ -145,21 +145,21 @@
 
     # --- Python virtualenv ----------------------------------------
     - name: Create Python virtualenv
-      tags: py
+      tags: py-app
       ansible.builtin.command:
         cmd: "python3 -m venv {{ install_prefix }}/venv"
         creates: "{{ install_prefix }}/venv/bin/python"
       become: true
 
     - name: Install Python requirements into venv
-      tags: py
+      tags: py-app
       ansible.builtin.pip:
         requirements: "{{ repo_root }}/src/ingestion/requirements.txt"
         virtualenv: "{{ install_prefix }}/venv"
       become: true
 
     - name: Copy ingestion code
-      tags: py
+      tags: py-app
       ansible.builtin.copy:
         src: "{{ repo_root }}/src/ingestion/code/"
         dest: "{{ install_prefix }}/lega"
@@ -167,13 +167,13 @@
 
     - name: Create a compressed archives
       tags:
-        - py
-        - py-tar
+        - py-app
+        - db
       community.general.archive:
         path: "{{ install_prefix }}/{{ item }}"
         dest: "{{ install_prefix }}/{{ item }}.tar.gz"
         format: gz
-      loop: [venv, lega]
+      loop: [venv, lega, postgres]
       become: true
         
 
@@ -182,7 +182,7 @@
 # ------------------------------------------------------------
 
 - name: RabbitMQ
-  hosts: lega-mq
+  hosts: lega_mq
   become: true
 
   vars_files:
@@ -208,7 +208,7 @@
 # ------------------------------------------------------------
 
 - name: Deploy Python code
-  hosts: [lega-mq, lega-ingestion, lega-archive]
+  hosts: lega_py_targets
   become: true
   tags: py-app
 
@@ -225,6 +225,7 @@
       ansible.builtin.copy:
         src: "{{ item }}"
         dest: "{{ item }}"
+        mode: preserve
       with_fileglob:
         - "/usr/lib/x86_64-linux-gnu/liburing-ffi.so.*" # not the .a
         - "/usr/lib/x86_64-linux-gnu/liburing.so.*"     # not the .a
@@ -238,15 +239,74 @@
 # ------------------------------------------------------------
 
 - name: Distribution FEGA.fs
-  hosts: lega-dist
-  become: true
+  hosts: lega_dist
+  become: true # only on the target
   tags: fega.fs
 
   vars:
     install_prefix: /opt/fega
 
   tasks:
+    - name: create the install directory
+      ansible.builtin.file:
+        path: "{{ install_prefix }}"
+        state: directory
+        mode: "0755"
+
     - name: Copy fega.fs over
       ansible.builtin.copy:
-        src: "{{ install_prefix }}/sbin/"
+        src: "{{ install_prefix }}/sbin"
         dest: "{{ install_prefix }}/sbin"
+        mode: preserve
+
+    - name: Update access permissions
+      ansible.builtin.file:
+        path: "{{ install_prefix }}/sbin/mount.fega"
+        state: touch
+        mode: "0550"
+        owner: root
+        group: root
+        modification_time: preserve
+
+
+# ------------------------------------------------------------
+# PLAY 5 — Vault DB
+# ------------------------------------------------------------
+
+- name: Deploy Vault DB
+  hosts: lega_db
+  become: true
+  tags: db
+
+  vars_files:
+    - vars/lega.yml
+  vars:
+    install_prefix: /opt/fega
+
+  tasks:
+    - name: Copy liburing over
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ item }}"
+        mode: preserve
+      with_fileglob:
+        - "/usr/lib/x86_64-linux-gnu/liburing-ffi.so.*" # not the .a
+        - "/usr/lib/x86_64-linux-gnu/liburing.so.*"     # not the .a
+
+    - name: ldconfig
+      ansible.builtin.shell:
+        cmd: ldconfig -v
+
+    - name: PostgreSQL — create build directory
+      ansible.builtin.file:
+        path: "{{ install_prefix }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy + extract archives
+      ansible.builtin.unarchive:
+        src: "{{ install_prefix }}/postgres.tar.gz"   # on the controller (build VM)
+        dest: "{{ install_prefix }}"                  # on the target VM
+        remote_src: false                             # ship first, uncompress then
+      args:
+        creates: "{{ install_prefix }}/postgres"      # skip if already extracted
