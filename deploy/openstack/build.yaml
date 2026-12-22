@@ -28,10 +28,12 @@ parameters:
   bastion_ip:
     type: string
     default: 10.181.39.99
-  bastion_floating_ip:
+  bastion_floating_id:
     type: string
     default: 8f9a2311-f483-4a24-9ddb-301d4942c69b
-    # That's 134.158.248.93, pre-allocated from the floating pool
+  bastion_floating_ip:
+    type: string
+    default: 134.158.248.93 # pre-allocated from the floating pool
   build_debian_ip:
     type: string
     default: 10.181.39.100
@@ -64,6 +66,37 @@ resources:
       router: { get_param: external_router }
       subnet: { get_resource: subnet }
 
+  # ================= Cloud-init config =================
+  init_config:
+    type: OS::Heat::CloudConfig
+    properties:
+      cloud_config:
+        package_update: true
+        package_upgrade: true
+        packages:
+          - ansible-core
+          - git
+          - curl
+        runcmd: # after packages are installed: must be a list of commands
+          - echo "cloud-init done"
+          - { get_attr: [init_wait_handle, curl_cli] }
+
+  init_wait_handle:
+    type: OS::Heat::WaitConditionHandle
+
+  init_wait_condition:
+    type: OS::Heat::WaitCondition
+    properties:
+      handle: { get_resource: init_wait_handle }
+      timeout: 1800
+      count: 2          # both debian and rocky signal the same handle
+
+  cloud_init:
+    type: OS::Heat::MultipartMime
+    properties:
+      parts:
+        - config: { get_resource: init_config }
+
   # ================= Debian instance =================
 
   debian_port:
@@ -85,6 +118,8 @@ resources:
       image: { get_param: debian_image }
       key_name: { get_param: key_name }
       networks: [{ port: { get_resource: debian_port } }]
+      user_data_format: RAW
+      user_data: { get_resource: cloud_init }
 
   # ================= Rocky instance =================
 
@@ -107,6 +142,8 @@ resources:
       image: { get_param: rocky_image }
       key_name: { get_param: key_name }
       networks: [{ port: { get_resource: rocky_port } }]
+      user_data_format: RAW
+      user_data: { get_resource: cloud_init }
 
 
   # ================= Bastion =================
@@ -136,7 +173,7 @@ resources:
     type: OS::Nova::FloatingIPAssociation
     properties:
       server_id: { get_resource: bastion }
-      floating_ip: { get_param: bastion_floating_ip }
+      floating_ip: { get_param: bastion_floating_id }
 
 
 outputs:
@@ -146,6 +183,6 @@ outputs:
   build_rocky_ip:
     description: "IP of the RockyLinux build VM"
     value: { get_attr: [rocky, first_address] }
-  bastion_fip:
-    description: "Floating IP of the bastion"
-    value: { get_param: bastion_floating_up }
+  bastion_floating_ip:
+    description: "Floating IPs of the bastion"
+    value: { get_param: bastion_floating_ip }
