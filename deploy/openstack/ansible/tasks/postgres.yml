@@ -27,7 +27,7 @@
       --without-python 
       --without-libxml 
       --without-libxslt 
-      --with-extra-version=LEGA 
+      --with-extra-version="-lega" 
       --disable-debug 
       --disable-cassert 
       --disable-dtrace 
@@ -39,21 +39,9 @@
   ansible.builtin.command:
     cmd: make -j{{ make_jobs }} world-bin
     chdir: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build"
+    creates: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build/src/backend/postgres"
   changed_when: true
-  async: 7200      # give it up to 2 h
-  poll: 30         # Ansible checks every 30 s
-  register: pg_build
 
-- name: PostgreSQL — install world-bin
-  ansible.builtin.command:
-    cmd: make install-world-bin
-    chdir: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build"
-    creates: "{{ install_prefix }}/postgres/bin/postgres"
-  become: true
-  register: pg_build_status
-  until: pg_build_status.finished
-  retries: 240
-  delay: 30
 
 ###############################################################
 # to watch progress live (since Ansible won't stream it):
@@ -86,3 +74,12 @@
 
 # - ansible.builtin.debug:
 #     var: pg_log.stdout_lines
+
+
+- name: PostgreSQL — install world-bin
+  ansible.builtin.command:
+    cmd: make install-world-bin
+    chdir: "{{ repo_root }}/deploy/openstack/ansible/build/postgres/build"
+    creates: "{{ install_prefix }}/postgres/bin/postgres"
+  become: true
+

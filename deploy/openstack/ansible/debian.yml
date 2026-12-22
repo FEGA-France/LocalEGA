@@ -1,18 +1,15 @@
 ---
 # ============================================================
-# FEGA deployment playbook — three plays:
+# FEGA deployment playbook — 2 plays:
 #
-#   1. BUILD   on [fega_build]  : generic VM, same OS+arch as the
+#   1. BUILD   on [lega_build]  : generic VM, same OS+arch as the
 #                                 targets, compiles the full stack
-#                                 (converted from the Dockerfile).
-#   2. FETCH   on [fega_build]  : pulls the artifact trees back to the
-#                                 control node's staging dir.
-#   3. DEPLOY  on [fega_targets]: copies each target's own artifact
+#   2. DEPLOY  on [lega_targets]: copies each target's own artifact
 #                                 tree, installs only runtime packages
 #                                 (no build env), and verifies the
 #                                 required shared libraries exist.
 #
-# Run as root (no sudo). SSH user/ProxyJump come from ~/.ssh/config.
+# Doesn't run as root.
 #
 # ============================================================
 
@@ -21,7 +18,7 @@
 # ------------------------------------------------------------
 - name: Build LEGA stack on the build host
   hosts: lega_build
-  gather_facts: true
+  gather_facts: true # needed for ansible_facts['env']
 
   vars_files:
     - vars/all.yml
@@ -79,6 +76,12 @@
         path: /home/debian/.bashrc
         line: "alias ll='ls -la'"
         state: present
+
+    - name: Copy .ssh/config file
+      ansible.builtin.copy:
+        src: vars/ssh.config.debian
+        dest: "{{ ansible_facts['env']['HOME'] }}"/.ssh/config
+        mode: '0600'
 
     - name: Update all packages
       ansible.builtin.apt:
@@ -168,23 +171,16 @@
     #     virtualenv: "{{ install_prefix }}/venv"
 
 
-# # ------------------------------------------------------------
-# # PLAY 2 — fetch the artifact trees from the build host
-# #         to the control node's staging directory
-# # ------------------------------------------------------------
-# - name: Fetch built artifacts from the build host
-#   hosts: lega_build
-#   become: false
+
+# - name: Deploy artifacts to targets
+#   hosts: target_vms            # inventory group on the build VM
 #   gather_facts: false
-
 #   tasks:
-#     - name: Fetch artifact trees to control node
-#       ansible.builtin.fetch:
-#         src: "{{ item }}"
-#         dest: "{{ artifact_staging }}/"
-#         flat: false
-#       loop: "{{ build_artifacts }}"
-
+#     - name: Copy compiled tree
+#       ansible.builtin.copy:
+#         src: "{{ install_prefix }}/"
+#         dest: "{{ install_prefix }}/"
+#         mode: preserve
 
 # # ------------------------------------------------------------
 # # PLAY 3 — deploy each target's own artifact tree, install only
