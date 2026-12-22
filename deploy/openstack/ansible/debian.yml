@@ -25,8 +25,7 @@
     install_prefix: /opt/fega
 
     # Destination for the cloned repository (shallow, recursive) on the build host.
-    src_root: /var/src
-    repo_root: /var/src/LocalEGA
+    repo_root: /home/debian/LocalEGA
 
     # Build parallelism
     make_jobs: 16
@@ -104,15 +103,6 @@
         name: "{{ apt_build_packages }}"
         state: present
       become: true
-
-    - name: create src directory
-      ansible.builtin.file:
-        path: "{{ src_root }}"
-        state: directory
-        mode: "0755"
-        owner: debian
-      become: true
-      when: ansible_connection != 'local'
 
     - name: Clone LocalEGA source repository (recursive, shallow)
       tags: git
