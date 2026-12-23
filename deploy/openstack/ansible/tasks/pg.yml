@@ -1,0 +1,19 @@
+- name: Get master key content for Postgres config
+  ansible.builtin.command:
+    cmd: "{{ crypt4gh_env}}/bin/python -c 'import crypt4gh.keys; print(crypt4gh.keys.get_private_key(\"{{ conf_root }}/master.seckey\", lambda: \"{{ master_key_passphrase}}\").hex())'"
+  register: master_key_hex
+  changed_when: false
+  no_log: true
+
+- name: Create Postgres confs
+  ansible.builtin.template:
+    src: "{{ repo_root }}/deploy/openstack/ansible/confs/{{ item }}.j2"
+    dest: "{{ conf_root }}/{{ item }}"
+    mode: "0600"
+  loop:
+    - vault-db.sql
+    - pg_hba.conf
+    - pg.conf
+  vars:
+    master_key_hex: "{{ master_key_hex.stdout }}"
+  no_log: true

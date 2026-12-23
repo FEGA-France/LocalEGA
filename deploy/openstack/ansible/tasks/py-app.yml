@@ -1,14 +1,44 @@
-- name: create the install directory
-  ansible.builtin.file:
-    path: "{{ install_prefix }}"
-    state: directory
-    mode: "0755"
+- name: Create Python virtualenv
+  ansible.builtin.command:
+    cmd: "python3 -m venv {{ install_prefix }}/venv"
+    creates: "{{ install_prefix }}/venv/bin/python"
+  become: true
 
-- name: Copy + extract archives
-  ansible.builtin.unarchive:
-    src: "{{ install_prefix }}/{{ item }}.tar.gz"   # on the controller (build VM)
-    dest: "{{ install_prefix }}"                    # on the target VM
-    remote_src: false                               # ship first, uncompress then
-  args:
-    creates: "{{ install_prefix }}/{{ item }}"      # skip if already extracted
-  loop: [venv, lega]
+- name: Install Python requirements into venv
+  ansible.builtin.pip:
+    requirements: "{{ repo_root }}/src/ingestion/requirements.txt"
+    virtualenv: "{{ install_prefix }}/venv"
+  become: true
+
+- name: Copy ingestion code
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/src/ingestion/code/"
+    dest: "{{ install_prefix }}/lega"
+  become: true
+
+- name: Create python confs
+  ansible.builtin.template:
+    src: "{{ repo_root }}/deploy/openstack/ansible/confs/{{ item }}.ini.j2"
+    dest: "{{ conf_root }}/{{ item }}.ini"
+    mode: "0600"
+  loop: [dispatcher, ingester, archiver]
+
+- name: Generate a crypt4gh service key
+  ansible.builtin.expect:
+    command: "{{ crypt4gh_env }}/bin/crypt4gh-keygen --pk {{ conf_root }}/service.pubkey --sk {{ conf_root }}/service.seckey -C service.key"
+    responses:
+        "Enter passphrase for {{ conf_root }}/service.seckey (empty for no passphrase):":
+            - "{{ service_key_passphrase }}"
+        "Enter passphrase for {{ conf_root }}/service.seckey (again):":
+            - "{{ service_key_passphrase }}"
+  no_log: true
+
+- name: Generate a crypt4gh master key
+  ansible.builtin.expect:
+    command: "{{ crypt4gh_env }}/bin/crypt4gh-keygen --pk {{ conf_root }}/master.pubkey --sk {{ conf_root }}/master.seckey -C master.key"
+    responses:
+        "Enter passphrase for {{ conf_root }}/master.seckey (empty for no passphrase):":
+            - "{{ master_key_passphrase }}"
+        "Enter passphrase for {{ conf_root }}/master.seckey (again):":
+            - "{{ master_key_passphrase }}"
+  no_log: true

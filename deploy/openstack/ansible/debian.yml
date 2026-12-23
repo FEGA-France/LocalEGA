@@ -14,12 +14,17 @@
   connection: local
   gather_facts: true # needed for ansible_facts['env']
 
+  vars_files:
+    - debian-vars.yml
+
   vars:
     # Directories on the build host
     install_prefix: /opt/fega
 
     # Destination for the cloned repository (shallow, recursive) on the build host.
     repo_root: /home/debian/LocalEGA
+    conf_root: /home/debian/LocalEGA-confs
+    crypt4gh_env: /home/debian/c4gh-venv
 
     # Build parallelism
     make_jobs: 16
@@ -60,8 +65,11 @@
       - ninja-build
       # - python3-dev  # Debian 13 (Trixie)
       # - python3-venv # ships with python 3.13
+      - rabbitmq-server
 
   tasks:
+
+    # --- Setup -------------------------------------------------
 
     - name: Add ll alias for the user
       ansible.builtin.lineinfile:
@@ -114,6 +122,23 @@
           Host lega-dist
                hostname {{ p.distribution_ip }}
 
+    - name: create conf directory
+      ansible.builtin.file:
+        path: "{{ conf_root }}"
+        state: directory
+        mode: "0700"
+
+    - name: Create Python Crypt4GH virtualenv
+      ansible.builtin.command:
+        cmd: "python3 -m venv {{ crypt4gh_env }}"
+        creates: "{{ crypt4gh_env }}/bin/python"
+
+    - name: Install Python requirements into venv
+      ansible.builtin.pip:
+        name: crypt4gh # ==1.8.6
+        virtualenv: "{{ crypt4gh_env }}"
+
+
     # --- Compile -------------------------------------------------
     - name: Libsodium
       tags: libsodium
@@ -143,32 +168,30 @@
       tags: fega.fs
       ansible.builtin.import_tasks: tasks/fega_fs.yml
 
-    # --- Python virtualenv ----------------------------------------
-    - name: Create Python virtualenv
+    # --- Python applications ---------------------------------------
+    - name: py-app
       tags: py-app
-      ansible.builtin.command:
-        cmd: "python3 -m venv {{ install_prefix }}/venv"
-        creates: "{{ install_prefix }}/venv/bin/python"
-      become: true
+      ansible.builtin.import_tasks: tasks/py-app.yml
 
-    - name: Install Python requirements into venv
-      tags: py-app
-      ansible.builtin.pip:
-        requirements: "{{ repo_root }}/src/ingestion/requirements.txt"
-        virtualenv: "{{ install_prefix }}/venv"
-      become: true
 
-    - name: Copy ingestion code
-      tags: py-app
-      ansible.builtin.copy:
-        src: "{{ repo_root }}/src/ingestion/code/"
-        dest: "{{ install_prefix }}/lega"
-      become: true
+    # --- MQ configurations ----------------------------------------
+    - name: mq configurations
+      tags: mq
+      ansible.builtin.import_tasks: tasks/mq.yml
+
+    # --- PG configurations ----------------------------------------
+    - name: Postgres configurations
+      tags: pg
+      ansible.builtin.import_tasks: tasks/pg.yml
+
+
+    # --- Exporting ----------------------------------------
 
     - name: Create a compressed archives
       tags:
         - py-app
         - db
+        - mq
       community.general.archive:
         path: "{{ install_prefix }}/{{ item }}"
         dest: "{{ install_prefix }}/{{ item }}.tar.gz"
@@ -186,7 +209,7 @@
   become: true
 
   vars_files:
-    - vars/lega.yml
+    - debian-vars.yml
   vars:
     # Destination for the cloned repository (shallow, recursive) on the build host.
     repo_root: /home/debian/LocalEGA
@@ -199,9 +222,19 @@
         cache_valid_time: 86400 #One day
       become: true
 
-    - name: Install RabbitMQ
-      tags: mq
-      ansible.builtin.import_tasks: tasks/mq.yml
+    - name: Install rabbitmq-server
+      ansible.builtin.apt:
+        name: rabbitmq-server
+        state: present
+        update_cache: true
+        install_recommends: true
+
+
+    - name: Enable and restart rabbitmq-server
+      ansible.builtin.systemd_service:
+        name: rabbitmq-server
+        enabled: true
+        state: restarted
 
 # ------------------------------------------------------------
 # PLAY 3 — Python app
@@ -212,14 +245,24 @@
   become: true
   tags: py-app
 
-  vars_files:
-    - vars/lega.yml
   vars:
     install_prefix: /opt/fega
 
   tasks:
-    - name: Install Python code
-      ansible.builtin.import_tasks: tasks/py-app.yml
+    - name: create the install directory
+      ansible.builtin.file:
+        path: "{{ install_prefix }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy + extract archives
+      ansible.builtin.unarchive:
+        src: "{{ install_prefix }}/{{ item }}.tar.gz"   # on the controller (build VM)
+        dest: "{{ install_prefix }}"                    # on the target VM
+        remote_src: false                               # ship first, uncompress then
+      args:
+        creates: "{{ install_prefix }}/{{ item }}"      # skip if already extracted
+      loop: [venv, lega]
 
     - name: Copy liburing over
       ansible.builtin.copy:
@@ -278,8 +321,6 @@
   become: true
   tags: db
 
-  vars_files:
-    - vars/lega.yml
   vars:
     install_prefix: /opt/fega
 

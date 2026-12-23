@@ -10,4 +10,18 @@ fega_connection: amqps://<user>:<password>@mq.fega-dev.france-bioinformatique.fr
 # The FEGA-inbox connection to the Inbox interface
 # Contact the IFB/FEGA administrator to get the FEGA-inbox username/password credentials
 # Replace <user>, <password> and <vhost>
-inbox_connection: https://<user>:<password>@inbox.fega-dev.france-bioinformatique.fr
+inbox_url: https://inbox.fega-dev.france-bioinformatique.fr
+inbox_login: user
+inbox_password: password
+
+# Postgres superuser password
+pg_su_password: supersecret
+
+# Master key passphrase
+master_key_passphrase: supersecret
+
+# Service key passphrase
+service_key_passphrase: secret
+
+# Distribution for generating dist-boxes
+distribution_password: hello

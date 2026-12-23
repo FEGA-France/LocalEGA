@@ -1,0 +1,27 @@
+[DEFAULT]
+#logger = /etc/lega/logger.json
+
+source = staging.posix
+destination = vault.posix
+
+skip_backup = False
+backup = backup.posix
+
+[broker]
+connection = amqp://admin:{{ mq_password }}@lega-mq:5672/%2F
+
+exchange = lega
+queue = archive
+qos = 1
+
+[staging.posix]
+type = posix
+rootdir = /data/staging
+
+[vault.posix]
+type = posix
+rootdir = /data/vault
+
+[backup.posix]
+type = posix
+rootdir = /data/backup

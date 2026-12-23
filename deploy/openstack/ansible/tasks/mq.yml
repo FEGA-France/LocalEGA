@@ -1,10 +1,3 @@
-- name: Install rabbitmq-server
-  ansible.builtin.apt:
-    name: rabbitmq-server
-    state: present
-    update_cache: true
-    install_recommends: true
-
 - name: Hash MQ_PASSWORD with rabbitmqctl
   ansible.builtin.command:
     cmd: rabbitmqctl hash_password -s {{ mq_password }}
@@ -12,64 +5,40 @@
   changed_when: false
   no_log: true          # hides the command line (contains MQ_PASSWORD) and output
 
-- name: Save MQ password (root-owned)
-  ansible.builtin.copy:
-    dest: /etc/rabbitmq/.passwords
-    content: |
-      # MQ password
-      # User    : admin
-      # Password: {{ mq_password }}
-      # Hash    : {{ mq_hash.stdout }}
-    mode: "0600"
-  no_log: true
+- name: create target directory
+  ansible.builtin.file:
+    path: "{{ conf_root }}/mq"
+    state: directory
+    mode: "0700"
 
 - name: Copy definitions.json (template)
   ansible.builtin.copy:
     src: "{{ repo_root }}/src/mq/conf/definitions.tmpl.json"
-    dest: /etc/rabbitmq/definitions.json
-    owner: rabbitmq
-    group: rabbitmq
-    mode: "0644"
+    dest: "{{ conf_root }}/mq/definitions.json"
+    mode: "0640"
 
 - name: Update __FEGA_CONNECTION__ in definitions.json
   ansible.builtin.replace:
-    path: /etc/rabbitmq/definitions.json
+    path: "{{ conf_root }}/mq/definitions.json"
     regexp: '__FEGA_CONNECTION__'
     replace: "{{ fega_connection }}"
   no_log: true # command line contains FEGA_CONNECTION and the hash
 
 - name: Update __MQ_PASSWORD_HASH__ in definitions.json
   ansible.builtin.replace:
-    path: /etc/rabbitmq/definitions.json
+    path: "{{ conf_root }}/mq/definitions.json"
     regexp: '__MQ_PASSWORD_HASH__'
     replace: "{{ mq_hash.stdout }}"
   no_log: true # command line contains FEGA_CONNECTION and the hash
 
-- name: Lock down definitions.json
-  ansible.builtin.file:
-    path: /etc/rabbitmq/definitions.json
-    owner: rabbitmq
-    group: rabbitmq
-    mode: "0640"
-
 - name: Copy enabled_plugins
   ansible.builtin.copy:
     src: "{{ repo_root }}/src/mq/conf/enabled_plugins"
-    dest: "/etc/rabbitmq/enabled_plugins"
-    owner: rabbitmq
-    group: rabbitmq
+    dest: "{{ conf_root }}/mq/enabled_plugins"
     mode: "0644"
 
 - name: Copy rabbitmq.conf
   ansible.builtin.copy:
     src: "{{ repo_root }}/src/mq/conf/rabbitmq.conf"
-    dest: /etc/rabbitmq/rabbitmq.conf
-    owner: rabbitmq
-    group: rabbitmq
+    dest: "{{ conf_root }}/mq/rabbitmq.conf"
     mode: "0644"
-
-- name: Enable and restart rabbitmq-server
-  ansible.builtin.systemd_service:
-    name: rabbitmq-server
-    enabled: true
-    state: restarted

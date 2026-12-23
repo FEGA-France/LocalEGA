@@ -1,0 +1,42 @@
+[DEFAULT]
+#logger = /etc/ega/logger.json
+
+master_pubkey = c4gh_master_pubkey
+service_key = c4gh_service_seckey
+
+# 8 MB
+#bufsize = 8388608
+# 64 MB
+bufsize = 67108864
+
+skip_reencryption = false
+
+source = inbox.http
+destination = staging.posix
+
+[inbox.http]
+type = http
+
+url = {{ inbox_url }}
+# we'll append <username>/<filepath>
+login = {{ inbox_login }}
+password = {{ inbox_password }}
+
+[staging.posix]
+type = posix
+rootdir = /data/staging
+
+[broker]
+connection = amqp://admin:{{ mq_password }}@lega-mq:5672/%2F
+
+exchange = lega
+qos=1
+
+[c4gh_master_pubkey]
+type = c4gh-public
+filepath = /etc/lega/master.pubkey
+
+[c4gh_service_seckey]
+type = c4gh-private
+passphrase = {{ service_key_passphrase }}
+filepath = /etc/lega/service.seckey

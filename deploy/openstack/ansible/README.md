@@ -47,18 +47,21 @@ If you prefer a different directory, update the `vars` section in `debial.yml/ro
 
 ## Deployments
 
-Update the `vars/lega.yml` file, with your FEGA settings:
+Create the `<debian|rocky>-vars.yml` files, with your FEGA settings, by updating the sample file `vars.yml.sample`:
 
 	mq_password: ...
 	fega_connection: ...
-	inbox_connection: ...
+	inbox_url: ...
+	...
 
 Run the playbooks per respective environment:
 
-	ansible-playbook debian.yml
-	ansible-playbook  rocky.yml
+	ansible-playbook debian.yml # uses debian-vars.yml
+	ansible-playbook  rocky.yml # uses rocky-vars.yml
 
-They use a local connection, build locally, and ships compiled code to
-the target VMs over ssh.
+They use a local connection to build code and create configuration files.  
+The configuration files are in `~/LocalEGA-confs`, the compiled code in `/opt/fega`.
+
+It then ships compiled code and setups to the target VMs over ssh.
 
 The playbooks install a specific `~/.ssh/config` file on the build VM, to use aliases in the inventory.
