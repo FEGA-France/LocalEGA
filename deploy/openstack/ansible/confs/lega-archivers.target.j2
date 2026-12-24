@@ -1,0 +1,15 @@
+[Unit]
+Description=LEGA Archivers
+
+{% for i in range(1, nb_ingesters+1) %}
+Wants=lega-archiver@1.service
+{% endfor %}
+
+# After=rabbitmq-server.service
+
+{% for i in range(1, nb_ingesters+1) %}
+After=lega-archiver@{{i}}.service
+{% endfor %}
+
+[Install]
+WantedBy=multi-user.target

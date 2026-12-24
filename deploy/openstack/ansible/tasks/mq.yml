@@ -1,9 +1,10 @@
 - name: Hash MQ_PASSWORD with rabbitmqctl
   ansible.builtin.command:
-    cmd: rabbitmqctl hash_password -s {{ mq_password }}
+    cmd: /usr/sbin/rabbitmqctl hash_password -s {{ mq_password }}
   register: mq_hash
   changed_when: false
   no_log: true          # hides the command line (contains MQ_PASSWORD) and output
+  become: true          # rabbitmqctl runs as root
 
 - name: create target directory
   ansible.builtin.file:

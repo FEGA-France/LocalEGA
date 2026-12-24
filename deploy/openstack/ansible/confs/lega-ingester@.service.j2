@@ -1,0 +1,47 @@
+[Unit]
+Description=LEGA ingester %i
+AssertPathExists={{ etc_root }}/lega.ini
+# stop server before networking goes down on shutdown
+After=network.target
+
+PartOf=lega-ingesters.target
+
+[Service]
+Slice=lega-ingesters.slice
+Type=simple
+
+User=lega
+Group=fega
+
+UMask=0027
+
+Environment=LANG=en_US.UTF-8,LC_ALL=en_US.UTF-8
+Environment=LEGA_TRACING=1
+
+WorkingDirectory={{ install_prefix }}
+
+ExecStart={{ install_prefix }}/venv/bin/python -m lega.ingester {{ etc_root }}/lega.ini ingestion-%i
+ExecReload=/bin/kill -SIGINT $MAINPID
+
+PIDFile=/run/lega-ingester-%i.pid
+KillMode=mixed
+KillSignal=SIGINT
+
+StandardOutput=append:{{ log_root }}/ingester-%i.log
+StandardError=append:{{ log_root }}/ingester-%i.log
+
+
+# $HOME is read only ..
+ProtectHome=read-only
+
+# /tmp is isolated from all other processes
+PrivateTmp=true
+
+# Minimal /dev, no physical device access
+PrivateDevices=true
+
+# Don't allow process to raise privileges (e.g. disable suid)
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

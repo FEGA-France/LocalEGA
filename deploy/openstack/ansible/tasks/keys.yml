@@ -1,0 +1,19 @@
+- name: Generate a crypt4gh service key
+  tags: keys
+  ansible.builtin.command:
+    chdir: "{{ conf_root }}"
+    cmd: "{{ install_prefix }}/venv/bin/crypt4gh-keygen -f --pk service.pubkey --sk service.seckey -C service@lega"
+    stdin: "{{ service_key_passphrase }}\n{{ service_key_passphrase }}"
+    stdin_add_newline: true
+    # creates: "{{ conf_root }}/service.seckey"
+  no_log: true
+
+- name: Generate a crypt4gh master key
+  tags: [keys, pg]
+  ansible.builtin.command:
+    chdir: "{{ conf_root }}"
+    cmd: "{{ install_prefix }}/venv/bin/crypt4gh-keygen -f --pk master.pubkey --sk master.seckey -C master@lega"
+    stdin: "{{ master_key_passphrase }}\n{{ master_key_passphrase }}"
+    stdin_add_newline: true
+    # creates: "{{ conf_root }}/master.seckey"
+  no_log: true

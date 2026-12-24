@@ -2,7 +2,7 @@
 ALTER ROLE distribution WITH PASSWORD '{{ distribution_password }}';
 
 INSERT INTO amqp.brokers(id, host, port, username, password, ssl)
-VALUES (1, 'mq', 5672, 'admin', '{{ mq_password }}', false);
+VALUES (1, 'lega-mq', 5672, 'admin', '{{ mq_password }}', false);
 
 -- runs as superuser, but only executes controlled functions
 INSERT INTO amqp.consumers(broker_id, channel_id, name, queue, command, restart)

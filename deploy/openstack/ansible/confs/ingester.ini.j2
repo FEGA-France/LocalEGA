@@ -1,5 +1,5 @@
 [DEFAULT]
-#logger = /etc/ega/logger.json
+#logger = {{ etc_root }}/logger.json
 
 master_pubkey = c4gh_master_pubkey
 service_key = c4gh_service_seckey
@@ -34,9 +34,9 @@ qos=1
 
 [c4gh_master_pubkey]
 type = c4gh-public
-filepath = /etc/lega/master.pubkey
+filepath = {{ etc_root }}/master.pubkey
 
 [c4gh_service_seckey]
 type = c4gh-private
 passphrase = {{ service_key_passphrase }}
-filepath = /etc/lega/service.seckey
+filepath = {{ etc_root }}/service.seckey

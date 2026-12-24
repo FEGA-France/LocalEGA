@@ -13,6 +13,7 @@
   hosts: localhost
   connection: local
   gather_facts: true # needed for ansible_facts['env']
+  tags: conf
 
   vars_files:
     - debian-vars.yml
@@ -25,6 +26,12 @@
     repo_root: /home/debian/LocalEGA
     conf_root: /home/debian/LocalEGA-confs
     crypt4gh_env: /home/debian/c4gh-venv
+
+    etc_root: /etc/lega
+    log_root: /var/log/fega/
+
+    nb_ingesters: 4
+    nb_archivers: 4
 
     # Build parallelism
     make_jobs: 16
@@ -108,36 +115,26 @@
                User debian
 
           Host lega-mq
-               hostname {{ p.mq_ip }}
+               hostname {{ p.parameters.mq_ip }}
           
           Host lega-ingestion
-               hostname {{ p.ingesters_ip }}
+               hostname {{ p.parameters.ingesters_ip }}
           
           Host lega-archive
-               hostname {{ p.archivers_ip }}
+               hostname {{ p.parameters.archivers_ip }}
           
           Host lega-db
-               hostname {{ p.vault_db_ip }}
+               hostname {{ p.parameters.vault_db_ip }}
           
           Host lega-dist
-               hostname {{ p.distribution_ip }}
+               hostname {{ p.parameters.distribution_ip }}
 
     - name: create conf directory
+      tags: [keys, py-app, pg]
       ansible.builtin.file:
         path: "{{ conf_root }}"
         state: directory
         mode: "0700"
-
-    - name: Create Python Crypt4GH virtualenv
-      ansible.builtin.command:
-        cmd: "python3 -m venv {{ crypt4gh_env }}"
-        creates: "{{ crypt4gh_env }}/bin/python"
-
-    - name: Install Python requirements into venv
-      ansible.builtin.pip:
-        name: crypt4gh # ==1.8.6
-        virtualenv: "{{ crypt4gh_env }}"
-
 
     # --- Compile -------------------------------------------------
     - name: Libsodium
@@ -168,11 +165,20 @@
       tags: fega.fs
       ansible.builtin.import_tasks: tasks/fega_fs.yml
 
+    # --- Crypt4GH keys ---------------------------------------
+    - name: Create Crypt4GH keys
+      tags: [keys, py-app]
+      ansible.builtin.import_tasks: tasks/keys.yml
+
+    # --- Ceph confs ---------------------------------------
+    - name: Create Ceph keyrings
+      tags: [py-app]
+      ansible.builtin.import_tasks: tasks/ceph.yml
+
     # --- Python applications ---------------------------------------
     - name: py-app
       tags: py-app
       ansible.builtin.import_tasks: tasks/py-app.yml
-
 
     # --- MQ configurations ----------------------------------------
     - name: mq configurations
@@ -187,11 +193,12 @@
 
     # --- Exporting ----------------------------------------
 
-    - name: Create a compressed archives
+    - name: Create compressed archives
       tags:
         - py-app
         - db
         - mq
+        - pg
       community.general.archive:
         path: "{{ install_prefix }}/{{ item }}"
         dest: "{{ install_prefix }}/{{ item }}.tar.gz"
@@ -200,50 +207,15 @@
       become: true
         
 
-# ------------------------------------------------------------
-# PLAY 2 — Rabbit MQ
-# ------------------------------------------------------------
-
-- name: RabbitMQ
-  hosts: lega_mq
-  become: true
-
-  vars_files:
-    - debian-vars.yml
-  vars:
-    # Destination for the cloned repository (shallow, recursive) on the build host.
-    repo_root: /home/debian/LocalEGA
-
-  tasks:
-    - name: Update all packages
-      ansible.builtin.apt:
-        upgrade: true
-        update_cache: true
-        cache_valid_time: 86400 #One day
-      become: true
-
-    - name: Install rabbitmq-server
-      ansible.builtin.apt:
-        name: rabbitmq-server
-        state: present
-        update_cache: true
-        install_recommends: true
-
-
-    - name: Enable and restart rabbitmq-server
-      ansible.builtin.systemd_service:
-        name: rabbitmq-server
-        enabled: true
-        state: restarted
 
 # ------------------------------------------------------------
-# PLAY 3 — Python app
+# PLAY 2 — Python app (for MQ-dispatcher, Ingestion, Archive)
 # ------------------------------------------------------------
 
 - name: Deploy Python code
-  hosts: lega_py_targets
+  hosts: [lega_ingestion, lega_mq, lega_archive]
   become: true
-  tags: py-app
+  tags: py-app, mq
 
   vars:
     install_prefix: /opt/fega
@@ -264,7 +236,7 @@
         creates: "{{ install_prefix }}/{{ item }}"      # skip if already extracted
       loop: [venv, lega]
 
-    - name: Copy liburing over
+    - name: Copy libs over
       ansible.builtin.copy:
         src: "{{ item }}"
         dest: "{{ item }}"
@@ -272,10 +244,339 @@
       with_fileglob:
         - "/usr/lib/x86_64-linux-gnu/liburing-ffi.so.*" # not the .a
         - "/usr/lib/x86_64-linux-gnu/liburing.so.*"     # not the .a
+      # not necessary for mq-dispatcher
 
     - name: ldconfig
       ansible.builtin.shell:
         cmd: ldconfig -v
+
+    - name: Ensure group "fega" exists
+      ansible.builtin.group:
+        name: fega
+        gid: 3000
+        state: present
+
+    - name: Add the user 'lega' to group 'fega'
+      ansible.builtin.user:
+        name: lega
+        comment: LocalEGA runner
+        uid: 1002
+        group: fega
+        password: "!"
+        home: /var/non-existant
+        shell: /usr/sbin/nologin
+        state: present
+
+# ------------------------------------------------------------
+# PLAY 2 — Rabbit MQ
+# ------------------------------------------------------------
+
+- name: Install RabbitMQ
+  hosts: lega_mq
+  become: true
+  tags: mq
+
+  vars:
+    conf_root: /home/debian/LocalEGA-confs
+    etc_root: /etc/lega
+    log_root: /var/log/fega/
+
+  tasks:
+    - name: Update all packages
+      ansible.builtin.apt:
+        upgrade: true
+        update_cache: true
+        cache_valid_time: 86400 #One day
+
+    - name: Install rabbitmq-server
+      ansible.builtin.apt:
+        name: rabbitmq-server
+        state: present
+        update_cache: true
+        install_recommends: true
+
+    - name: Copy configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/mq/{{ item }}"
+        dest: "/etc/rabbitmq/{{ item }}" # /etc/rabbitmq exists
+        owner: rabbitmq
+        group: rabbitmq
+        mode: "0600"
+      loop:
+        - enabled_plugins
+        - rabbitmq.conf
+        - definitions.json
+
+    - name: create the config directory
+      ansible.builtin.file:
+        path: "{{ etc_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: create the log directory
+      ansible.builtin.file:
+        path: "{{ log_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+
+    - name: Copy py-app configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/dispatcher.ini"
+        dest: "{{ etc_root }}/lega.ini"
+        owner: lega
+        group: fega
+        mode: "0600"
+
+    - name: Copy systemd unit
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/lega-dispatcher.service"
+        dest: "/etc/systemd/system/lega-dispatcher.service"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Enable and restart rabbitmq-server
+      ansible.builtin.systemd_service:
+        name: rabbitmq-server
+        enabled: true
+        state: restarted
+
+    # waits for Rabbit to be started
+    - name: Enable and restart lega-dispatcher
+      ansible.builtin.systemd_service:
+        name: lega-dispatcher
+        enabled: true
+        state: restarted
+        daemon_reload: true
+
+
+# ------------------------------------------------------------
+# PLAY 3 — Ingesters
+# ------------------------------------------------------------
+
+- name: Install Ingesters
+  hosts: lega_ingestion
+  become: true
+  tags: ingesters
+
+  vars:
+    conf_root: /home/debian/LocalEGA-confs
+    etc_root: /etc/lega
+    log_root: /var/log/fega/
+
+  tasks:
+    - name: Update all packages
+      ansible.builtin.apt:
+        upgrade: true
+        update_cache: true
+        cache_valid_time: 86400 #One day
+
+    - name: create the config directory
+      ansible.builtin.file:
+        path: "{{ etc_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: create the log directory
+      ansible.builtin.file:
+        path: "{{ log_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: Copy py-app configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/ingesters.ini"
+        dest: "{{ etc_root }}/lega.ini"
+        owner: lega
+        group: fega
+        mode: "0600"
+
+    - name: Copy systemd unit
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - lega-ingester@.service
+        - lega-ingesters.slice
+        - lega-ingesters.target
+
+    - name: Copy ceph keyrings
+      ansible.builtin.copy:
+        src: '{{ conf_root }}/{{ item }}'
+        dest: "/etc/ceph/{{ item }}"
+        owner: root
+        group: root
+        mode: '0600'
+      loop:
+        - ceph.client.ingestion2staging.keyring
+        - ceph.conf
+        
+    - name: create mountpoints
+      ansible.builtin.file:
+        path: /data/staging
+        state: directory
+        owner: lega
+        group: root
+        mode: "0700"
+
+    - name: Mount /data/staging
+      ansible.posix.mount:
+        fstype: nfs
+        path: /data/staging
+        state: mounted
+        src: {{ staging_location }}
+        # opts: "rw,vers=3,file_mode=0600,dir_mode=02710" # rw-, --s, ---
+        # should be 
+        # mount -t nfs {{ staging_location }} /data/staging
+
+
+    # waits for Rabbit to be started
+    - name: Enable and restart lega-ingesters.target
+      ansible.builtin.systemd_service:
+        name: lega-ingesters.target
+        enabled: true
+        state: restarted
+        daemon_reload: true
+
+# ------------------------------------------------------------
+# PLAY 4 — Archivers
+# ------------------------------------------------------------
+
+- name: Install Archivers
+  hosts: lega_archive
+  become: true
+  tags: ingesters
+
+  vars:
+    conf_root: /home/debian/LocalEGA-confs
+    etc_root: /etc/lega
+    log_root: /var/log/fega/
+
+  tasks:
+    - name: Update all packages
+      ansible.builtin.apt:
+        upgrade: true
+        update_cache: true
+        cache_valid_time: 86400 #One day
+
+    - name: Install ceph utils
+      ansible.builtin.apt:
+        name: ceph-common
+        state: present
+        update_cache: true
+        install_recommends: true
+
+    - name: create the config directory
+      ansible.builtin.file:
+        path: "{{ etc_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: create the log directory
+      ansible.builtin.file:
+        path: "{{ log_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: create mountpoints
+      ansible.builtin.file:
+        path: "/data/{{ item.name }}"
+        state: directory
+        owner: lega
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { name: vault  , group: fega, mode: "02750" }
+        - { name: staging, group: root, mode: "0700" }
+        - { name: backup , group: root, mode: "0700" }
+
+    - name: Copy py-app configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/archivers.ini"
+        dest: "{{ etc_root }}/lega.ini"
+        owner: lega
+        group: fega
+        mode: "0600"
+
+    - name: Copy systemd unit
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - lega-archiver@.service
+        - lega-archivers.slice
+        - lega-archivers.target
+
+    - name: Copy ceph keyrings
+      ansible.builtin.copy:
+        src: '{{ conf_root }}/{{ item }}'
+        dest: "/etc/ceph/{{ item }}"
+        owner: root
+        group: root
+        mode: '0600'
+      loop:
+        - ceph.client.archive2staging.keyring
+        - ceph.conf
+        
+
+    - name: Mount /data/staging
+      ansible.posix.mount:
+        fstype: nfs
+        path: /data/staging
+        state: mounted
+        src: {{ staging_location }}
+        opts: "ro"
+        # should be 
+        # mount -t nfs {{ staging_location }} /data/staging
+
+    - name: Mount /data/vault
+      ansible.posix.mount:
+        fstype: ceph
+        path: /data/vault
+        state: mounted
+        src: {{ vault_location }}
+        # opts: "rw,vers=3,file_mode=0600,dir_mode=02710" # rw-, --s, ---
+        # should be 
+        # mount -t nfs {{ vault_location }} /data/vault
+
+    - name: Mount /data/backup
+      ansible.posix.mount:
+        fstype: ext4
+        path: /data/vault
+        state: mounted
+        src: /dev/vdb # should be stable enough. Otherwise: use UUID from blkid
+        opts: rw,defaults,noauto,discard
+
+
+    # waits for Rabbit to be started
+    - name: Enable and restart lega-archivers.target
+      ansible.builtin.systemd_service:
+        name: lega-archivers.target
+        enabled: true
+        state: restarted
+        daemon_reload: true
+
+
+
 
 # ------------------------------------------------------------
 # PLAY 4 — Distribution FEGA.fs
@@ -295,6 +596,12 @@
         path: "{{ install_prefix }}"
         state: directory
         mode: "0755"
+
+    - name: Ensure group "fega" exists
+      ansible.builtin.group:
+        name: fega
+        gid: 3000
+        state: present
 
     - name: Copy fega.fs over
       ansible.builtin.copy:
@@ -325,7 +632,7 @@
     install_prefix: /opt/fega
 
   tasks:
-    - name: Copy liburing over
+    - name: Copy libs over
       ansible.builtin.copy:
         src: "{{ item }}"
         dest: "{{ item }}"

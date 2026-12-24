@@ -1,0 +1,42 @@
+[Unit]
+Description=LEGA Dispatcher
+AssertPathExists={{ etc_root }}/lega.ini
+# stop server before networking goes down on shutdown
+After=network.target
+
+[Service]
+Type=simple
+
+User=lega
+Group=fega
+
+UMask=077
+
+Environment=LANG=en_US.UTF-8,LC_ALL=en_US.UTF-8
+
+WorkingDirectory={{ install_prefix }}
+
+ExecStart={{ install_prefix }}/venv/bin/python -m lega.dispatcher {{ etc_root }}/lega.ini
+ExecReload=/bin/kill -SIGINT $MAINPID
+
+PIDFile=/run/lega-dispatcher.pid
+KillMode=mixed
+KillSignal=SIGINT
+
+StandardOutput=append:{{ log_root }}/dispatcher.log
+StandardError=append:{{ log_root }}/dispatcher.log
+
+# $HOME is read only ..
+ProtectHome=read-only
+
+# /tmp is isolated from all other processes
+PrivateTmp=true
+
+# Minimal /dev, no physical device access
+PrivateDevices=true
+
+# Don't allow process to raise privileges (e.g. disable suid)
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

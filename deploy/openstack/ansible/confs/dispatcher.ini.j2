@@ -1,5 +1,5 @@
 [DEFAULT]
-#logger = /etc/lega/logger.json
+#logger = {{ etc_root }}/logger.json
 
 [broker]
 connection = amqp://admin:{{ mq_password }}@lega-mq:5672/%2F
@@ -9,6 +9,6 @@ queue = dispatch
 qos = 10
 
 [db]
-path = /etc/lega/ingestion.db
+path = {{ etc_root }}/ingestion.db
 
 retry_after = 5

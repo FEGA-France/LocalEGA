@@ -18,27 +18,17 @@
 
 - name: Create python confs
   ansible.builtin.template:
-    src: "{{ repo_root }}/deploy/openstack/ansible/confs/{{ item }}.ini.j2"
-    dest: "{{ conf_root }}/{{ item }}.ini"
+    src: "{{ repo_root }}/deploy/openstack/ansible/confs/{{ item }}.j2"
+    dest: "{{ conf_root }}/{{ item }}"
     mode: "0600"
-  loop: [dispatcher, ingester, archiver]
-
-- name: Generate a crypt4gh service key
-  ansible.builtin.expect:
-    command: "{{ crypt4gh_env }}/bin/crypt4gh-keygen --pk {{ conf_root }}/service.pubkey --sk {{ conf_root }}/service.seckey -C service.key"
-    responses:
-        "Enter passphrase for {{ conf_root }}/service.seckey (empty for no passphrase):":
-            - "{{ service_key_passphrase }}"
-        "Enter passphrase for {{ conf_root }}/service.seckey (again):":
-            - "{{ service_key_passphrase }}"
-  no_log: true
-
-- name: Generate a crypt4gh master key
-  ansible.builtin.expect:
-    command: "{{ crypt4gh_env }}/bin/crypt4gh-keygen --pk {{ conf_root }}/master.pubkey --sk {{ conf_root }}/master.seckey -C master.key"
-    responses:
-        "Enter passphrase for {{ conf_root }}/master.seckey (empty for no passphrase):":
-            - "{{ master_key_passphrase }}"
-        "Enter passphrase for {{ conf_root }}/master.seckey (again):":
-            - "{{ master_key_passphrase }}"
-  no_log: true
+  loop:
+    - dispatcher.ini
+    - ingester.ini
+    - archiver.ini
+    - lega-dispatcher.service
+    - lega-ingester@.service
+    - lega-ingesters.slice
+    - lega-ingesters.target
+    - lega-archiver@.service
+    - lega-archivers.slice
+    - lega-archivers.target
