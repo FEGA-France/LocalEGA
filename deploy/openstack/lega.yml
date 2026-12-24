@@ -34,9 +34,10 @@ parameters:
   #
   backup_volume_name: { type: string, default: demo-backup }
   backup_volume_type: { type: string, default: ifb.regular }
-  # staging_share_name: { type: string, default: demo-staging }
-  # vault_share_name:   { type: string, default: demo-vault }
-  # share_type:         { type: string, default: ifb.regular }
+  staging_share_name: { type: string, default: demo-staging }
+  vault_share_name:   { type: string, default: demo-vault }
+  share_protocol:     { type: string, default: NFS }
+  share_type:         { type: string, default: ifb.nfs.regular }
 
 
 resources:
@@ -165,28 +166,53 @@ resources:
       mountpoint: /dev/vdb
       # instead of device:
 
-  # staging_share:
-  #   type: OS::Manila::Share
-  #   properties:
-  #     name: { get_param: staging_share_name }
-  #     share_proto: CephFS
-  #     size: 1000
-  #     share_type: { get_param: share_type }
-  #     availability_zone: { get_param: availability_zone }
+  staging_share:
+    type: OS::Manila::Share
+    properties:
+      # description: Staging area
+      name: { get_param: staging_share_name }
+      share_protocol: { get_param: share_protocol }
+      size: 1000
+      share_type: { get_param: share_type }
+      access_rules:
+        - access_level: rw
+          access_to: { get_param: ingesters_ip }
+          access_type: ip
+        - access_level: ro
+          access_to: { get_param: archivers_ip }
+          access_type: ip
 
-  # vault_share:
-  #   type: OS::Manila::Share
-  #   properties:
-  #     name: { get_param: vault_share_name }
-  #     share_proto: CephFS
-  #     size: 2000
-  #     share_type: { get_param: share_type }
-  #     availability_zone: { get_param: availability_zone }
+  vault_share:
+    type: OS::Manila::Share
+    properties:
+      # description: Vault storage
+      name: { get_param: vault_share_name }
+      share_protocol: { get_param: share_protocol }
+      size: 2000
+      share_type: { get_param: share_type }
+      access_rules:
+        - access_level: rw
+          access_to: { get_param: archivers_ip }
+          access_type: ip
 
 
 outputs:
-  mq_ip:        { description: "MQ ip"             , value: { get_attr: [mq, first_address] }           }
-  db_ip:        { description: "Vault DB ip"       , value: { get_attr: [db, first_address] }     }
-  ingesters_ip: { description: "Ingesters ip"      , value: { get_attr: [ingesters, first_address] }    }
-  archivers_ip: { description: "Archivers ip"      , value: { get_attr: [archivers, first_address] }    }
-  dist_ip:      { description: "Distribution VM ip", value: { get_attr: [distribution, first_address] } }
+  mq_ip:        { description: "MQ ip"             , value: { get_attr: [mq, first_address]               } }
+  db_ip:        { description: "Vault DB ip"       , value: { get_attr: [db, first_address]               } }
+  ingesters_ip: { description: "Ingesters ip"      , value: { get_attr: [ingesters, first_address]        } }
+  archivers_ip: { description: "Archivers ip"      , value: { get_attr: [archivers, first_address]        } }
+  dist_ip:      { description: "Distribution VM ip", value: { get_attr: [distribution, first_address]     } }
+  staging:
+    description: "Staging NFS"
+    value:
+      str_split: # ====== hack
+        - "'"    # split by ' 
+        - { get_attr: [staging_share, export_locations] } # not a list, but a string of the form "['...']"
+        - 1      # and take the second element only
+  vault:
+    description: "Vault NFS"
+    value:
+      str_split:
+        - "'"
+        - { get_attr: [vault_share, export_locations] }
+        - 1

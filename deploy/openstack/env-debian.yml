@@ -19,5 +19,5 @@ parameters:
   distribution_name:  debian-distribution
   #
   backup_volume_name: debian-backup
-  # staging_share_name: staging
-  # vault_share_name:   vault
+  staging_share_name: debian-staging
+  vault_share_name:   debian-vault

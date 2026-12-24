@@ -19,5 +19,5 @@ parameters:
   distribution_name:  rocky-distribution
   #
   backup_volume_name: rocky-backup
-  # staging_share_name: staging
-  # vault_share_name:   vault
+  staging_share_name: rocky-staging
+  vault_share_name:   rocky-vault
