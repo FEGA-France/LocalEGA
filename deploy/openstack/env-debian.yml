@@ -18,6 +18,6 @@ parameters:
   vault_db_name:      debian-vault-db
   distribution_name:  debian-distribution
   #
-  backup_volume_name: debian-backup
   staging_share_name: debian-staging
   vault_share_name:   debian-vault
+  backup_share_name:  debian-backup

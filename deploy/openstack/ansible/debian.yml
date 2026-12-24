@@ -170,11 +170,6 @@
       tags: [keys, py-app]
       ansible.builtin.import_tasks: tasks/keys.yml
 
-    # --- Ceph confs ---------------------------------------
-    - name: Create Ceph keyrings
-      tags: [py-app]
-      ansible.builtin.import_tasks: tasks/ceph.yml
-
     # --- Python applications ---------------------------------------
     - name: py-app
       tags: py-app
@@ -364,17 +359,20 @@
   become: true
   tags: ingesters
 
+  vars_files:
+    - debian-vars.yml
+
   vars:
     conf_root: /home/debian/LocalEGA-confs
     etc_root: /etc/lega
     log_root: /var/log/fega/
 
   tasks:
-    - name: Update all packages
-      ansible.builtin.apt:
-        upgrade: true
-        update_cache: true
-        cache_valid_time: 86400 #One day
+    # - name: Update all packages
+    #   ansible.builtin.apt:
+    #     upgrade: true
+    #     update_cache: true
+    #     cache_valid_time: 86400 #One day
 
     - name: create the config directory
       ansible.builtin.file:
@@ -394,7 +392,7 @@
 
     - name: Copy py-app configurations
       ansible.builtin.copy:
-        src: "{{ conf_root }}/ingesters.ini"
+        src: "{{ conf_root }}/ingester.ini"
         dest: "{{ etc_root }}/lega.ini"
         owner: lega
         group: fega
@@ -411,17 +409,6 @@
         - lega-ingester@.service
         - lega-ingesters.slice
         - lega-ingesters.target
-
-    - name: Copy ceph keyrings
-      ansible.builtin.copy:
-        src: '{{ conf_root }}/{{ item }}'
-        dest: "/etc/ceph/{{ item }}"
-        owner: root
-        group: root
-        mode: '0600'
-      loop:
-        - ceph.client.ingestion2staging.keyring
-        - ceph.conf
         
     - name: create mountpoints
       ansible.builtin.file:
@@ -436,10 +423,10 @@
         fstype: nfs
         path: /data/staging
         state: mounted
-        src: {{ staging_location }}
-        # opts: "rw,vers=3,file_mode=0600,dir_mode=02710" # rw-, --s, ---
+        src: "{{ staging_location }}"
+        opts: "rw,nosuid,_netdev,nofail" # file_mode=0640,dir_mode=02750" # rw-, r-s, ---
         # should be 
-        # mount -t nfs {{ staging_location }} /data/staging
+        # mount -t nfs {{ staging_location }} /data/staging -o rw,nosuid,_netdev,nofail
 
 
     # waits for Rabbit to be started
@@ -457,7 +444,10 @@
 - name: Install Archivers
   hosts: lega_archive
   become: true
-  tags: ingesters
+  tags: archivers
+
+  vars_files:
+    - debian-vars.yml
 
   vars:
     conf_root: /home/debian/LocalEGA-confs
@@ -465,18 +455,12 @@
     log_root: /var/log/fega/
 
   tasks:
-    - name: Update all packages
-      ansible.builtin.apt:
-        upgrade: true
-        update_cache: true
-        cache_valid_time: 86400 #One day
+    # - name: Update all packages
+    #   ansible.builtin.apt:
+    #     upgrade: true
+    #     update_cache: true
+    #     cache_valid_time: 86400 #One day
 
-    - name: Install ceph utils
-      ansible.builtin.apt:
-        name: ceph-common
-        state: present
-        update_cache: true
-        install_recommends: true
 
     - name: create the config directory
       ansible.builtin.file:
@@ -494,21 +478,10 @@
         group: fega
         mode: "0770"
 
-    - name: create mountpoints
-      ansible.builtin.file:
-        path: "/data/{{ item.name }}"
-        state: directory
-        owner: lega
-        group: "{{ item.group }}"
-        mode: "{{ item.mode }}"
-      loop:
-        - { name: vault  , group: fega, mode: "02750" }
-        - { name: staging, group: root, mode: "0700" }
-        - { name: backup , group: root, mode: "0700" }
 
     - name: Copy py-app configurations
       ansible.builtin.copy:
-        src: "{{ conf_root }}/archivers.ini"
+        src: "{{ conf_root }}/archiver.ini"
         dest: "{{ etc_root }}/lega.ini"
         owner: lega
         group: fega
@@ -525,46 +498,49 @@
         - lega-archiver@.service
         - lega-archivers.slice
         - lega-archivers.target
-
-    - name: Copy ceph keyrings
-      ansible.builtin.copy:
-        src: '{{ conf_root }}/{{ item }}'
-        dest: "/etc/ceph/{{ item }}"
-        owner: root
-        group: root
-        mode: '0600'
-      loop:
-        - ceph.client.archive2staging.keyring
-        - ceph.conf
         
+
+    - name: create mountpoints
+      ansible.builtin.file:
+        path: "/data/{{ item.name }}"
+        state: directory
+        owner: lega
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { name: vault  , group: fega, mode: "02750" }
+        - { name: staging, group: root, mode: "0700" }
+        - { name: backup , group: root, mode: "0700" }
 
     - name: Mount /data/staging
       ansible.posix.mount:
         fstype: nfs
         path: /data/staging
         state: mounted
-        src: {{ staging_location }}
+        src: "{{ staging_location }}"
         opts: "ro"
         # should be 
         # mount -t nfs {{ staging_location }} /data/staging
 
     - name: Mount /data/vault
       ansible.posix.mount:
-        fstype: ceph
+        fstype: nfs
         path: /data/vault
         state: mounted
-        src: {{ vault_location }}
-        # opts: "rw,vers=3,file_mode=0600,dir_mode=02710" # rw-, --s, ---
-        # should be 
-        # mount -t nfs {{ vault_location }} /data/vault
+        src: "{{ vault_location }}"
+        opts: "rw" # file_mode=0640,dir_mode=02750" # rw-, r-s, ---
+        # should be
+        # mount -t nfs {{ vault_location }} /data/vault -o rw,vers=3,file_mode=0600,dir_mode=02750
 
     - name: Mount /data/backup
       ansible.posix.mount:
-        fstype: ext4
-        path: /data/vault
+        fstype: nfs
+        path: /data/backup
         state: mounted
-        src: /dev/vdb # should be stable enough. Otherwise: use UUID from blkid
-        opts: rw,defaults,noauto,discard
+        src: "{{ backup_location }}"
+        opts: "rw" # file_mode=0600,dir_mode=0700" # rwx, --- , ---
+        # should be 
+        # mount -t nfs {{ backup_location }} /data/backup -o rw,file_mode=0600,dir_mode=0700
 
 
     # waits for Rabbit to be started

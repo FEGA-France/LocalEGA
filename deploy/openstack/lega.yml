@@ -32,8 +32,7 @@ parameters:
   vault_db_name:      { type: string, default: demo-vault-db }
   distribution_name:  { type: string, default: demo-distribution }
   #
-  backup_volume_name: { type: string, default: demo-backup }
-  backup_volume_type: { type: string, default: ifb.regular }
+  backup_share_name:  { type: string, default: demo-backup } # easier than volume
   staging_share_name: { type: string, default: demo-staging }
   vault_share_name:   { type: string, default: demo-vault }
   share_protocol:     { type: string, default: NFS }
@@ -149,23 +148,6 @@ resources:
           fixed_ip: { get_param: distribution_ip }
 
   # ================= Volumes =================
-  backup:
-    type: OS::Cinder::Volume
-    properties:
-      name: { get_param: backup_volume_name }
-      description: "Vault backup (debian)"
-      size: 2000
-      volume_type: { get_param: backup_volume_type }
-      availability_zone: { get_param: availability_zone }
-
-  backup_attach:
-    type: OS::Cinder::VolumeAttachment
-    properties:
-      instance_uuid: { get_resource: archivers }
-      volume_id: { get_resource: backup }
-      mountpoint: /dev/vdb
-      # instead of device:
-
   staging_share:
     type: OS::Manila::Share
     properties:
@@ -195,6 +177,19 @@ resources:
           access_to: { get_param: archivers_ip }
           access_type: ip
 
+  backup_share:
+    type: OS::Manila::Share
+    properties:
+      # description: Backup storage
+      name: { get_param: backup_share_name }
+      share_protocol: { get_param: share_protocol }
+      size: 2000
+      share_type: { get_param: share_type }
+      access_rules:
+        - access_level: rw
+          access_to: { get_param: archivers_ip }
+          access_type: ip
+
 
 outputs:
   mq_ip:        { description: "MQ ip"             , value: { get_attr: [mq, first_address]               } }
@@ -215,4 +210,11 @@ outputs:
       str_split:
         - "'"
         - { get_attr: [vault_share, export_locations] }
+        - 1
+  backup:
+    description: "Backup NFS"
+    value:
+      str_split:
+        - "'"
+        - { get_attr: [backup_share, export_locations] }
         - 1

@@ -29,3 +29,4 @@ distribution_password: hello
 # NFS mount locations
 staging_location: aaa.bbb.ccc.ddd:/path/to/nfs/volume
 vault_location: aaa.bbb.ccc.ddd:/path/to/nfs/volume
+backup_location: aaa.bbb.ccc.ddd:/path/to/nfs/volume
