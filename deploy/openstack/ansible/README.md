@@ -60,7 +60,7 @@ Run the playbooks per respective environment:
 	ansible-playbook  rocky.yml # uses rocky-vars.yml
 
 They use a local connection to build code and create configuration files.  
-The configuration files are in `~/LocalEGA-confs`, the compiled code in `/opt/fega`.
+The configuration files are in `~/LocalEGA-assets`, the compiled code in `/opt/fega`.
 
 It then ships compiled code and setups to the target VMs over ssh.
 

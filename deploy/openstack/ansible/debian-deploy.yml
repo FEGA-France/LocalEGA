@@ -1,0 +1,530 @@
+---
+# ============================================================
+# FEGA deployment playbook:
+# ============================================================
+
+# ------------------------------------------------------------
+# PLAY 1 — Python app (for MQ-dispatcher, Ingestion, Archive)
+# ------------------------------------------------------------
+
+- name: Deploy Python code
+  hosts: [lega_ingestion, lega_mq, lega_archive]
+  become: true
+  tags: py-app, mq
+
+  vars_files:
+    - debian-vars.yml
+
+  tasks:
+    - name: Load parameters
+      ansible.builtin.include_vars:
+        file: ../env-debian.yml
+        name: p
+
+    - name: Add lega-mq to /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "{{ p.parameters.mq_ip }} lega-mq"
+
+    - name: create the install directory
+      ansible.builtin.file:
+        path: "{{ install_prefix }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy + extract archives
+      ansible.builtin.unarchive:
+        src: "{{ conf_root }}/{{ item }}.tar.gz"   # on the controller (build VM)
+        dest: "{{ install_prefix }}"                    # on the target VM
+        remote_src: false                               # ship first, uncompress then
+      args:
+        creates: "{{ install_prefix }}/{{ item }}"      # skip if already extracted
+      loop: [venv, lega]
+
+    - name: Copy libs over
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ item }}"
+        mode: preserve
+      with_fileglob:
+        - "/usr/lib/x86_64-linux-gnu/liburing-ffi.so.*" # not the .a
+        - "/usr/lib/x86_64-linux-gnu/liburing.so.*"     # not the .a
+      # not necessary for mq-dispatcher
+
+    - name: ldconfig
+      ansible.builtin.shell:
+        cmd: ldconfig -v
+
+    - name: Ensure group "fega" exists
+      ansible.builtin.group:
+        name: fega
+        gid: 3000
+        state: present
+
+    - name: Add the user 'lega' to group 'fega'
+      ansible.builtin.user:
+        name: lega
+        comment: LocalEGA runner
+        uid: 1002
+        group: fega
+        password: "!"
+        home: /var/non-existant
+        shell: /usr/sbin/nologin
+        state: present
+
+    - name: Change ownership of the venv, because of liburing
+      ansible.builtin.command:
+        cmd: chown -R lega venv
+        chdir: "{{ install_prefix }}"
+      # We can also remove group/world permissions
+      # with "chown -R go-rwx venv", but it's root-owned, so no worries.
+
+
+# ------------------------------------------------------------
+# PLAY 2 — Rabbit MQ
+# ------------------------------------------------------------
+
+- name: Install RabbitMQ
+  hosts: lega_mq
+  become: true
+  tags: mq
+
+  vars_files:
+    - debian-vars.yml
+
+  tasks:
+    # - name: Update all packages
+    #   ansible.builtin.apt:
+    #     upgrade: true
+    #     update_cache: true
+    #     cache_valid_time: 86400 #One day
+
+    # - name: Install rabbitmq-server
+    #   ansible.builtin.apt:
+    #     name: rabbitmq-server
+    #     state: present
+    #     update_cache: true
+    #     install_recommends: true
+
+    - name: Copy configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/mq-{{ item }}"
+        dest: "/etc/rabbitmq/{{ item }}" # /etc/rabbitmq exists
+        owner: rabbitmq
+        group: rabbitmq
+        mode: "0600"
+      loop:
+        - enabled_plugins
+        - rabbitmq.conf
+        - definitions.json
+
+    - name: create the config directory
+      ansible.builtin.file:
+        path: "{{ etc_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: create the log directory
+      ansible.builtin.file:
+        path: "{{ log_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: Copy configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/mq/"
+        dest: "/tmp/mq/"
+        mode: "0600"
+
+    - name: Install all .deb packages at once
+      ansible.builtin.command: dpkg -i /tmp/mq/*.deb
+      register: dpkg_out
+      changed_when: "'error' not in dpkg_out.stderr | lower"
+      failed_when: false
+
+    - name: Fix any broken dependencies
+      ansible.builtin.apt:
+        state: fixed
+
+    - name: Copy py-app configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/dispatcher.ini"
+        dest: "{{ etc_root }}/lega.ini"
+        owner: lega
+        group: fega
+        mode: "0600"
+
+    - name: Copy systemd unit
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/lega-dispatcher.service"
+        dest: "/etc/systemd/system/lega-dispatcher.service"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Enable and restart rabbitmq-server
+      ansible.builtin.systemd_service:
+        name: rabbitmq-server
+        enabled: true
+        state: restarted
+
+    # waits for Rabbit to be started
+    - name: Enable and restart lega-dispatcher
+      ansible.builtin.systemd_service:
+        name: lega-dispatcher
+        enabled: true
+        state: restarted
+        daemon_reload: true
+
+
+# ------------------------------------------------------------
+# PLAY 3 — Ingesters
+# ------------------------------------------------------------
+
+- name: Install Ingesters
+  hosts: lega_ingestion
+  become: true
+  tags: ingesters
+
+  vars_files:
+    - debian-vars.yml
+
+  tasks:
+    # - name: Update all packages
+    #   ansible.builtin.apt:
+    #     upgrade: true
+    #     update_cache: true
+    #     cache_valid_time: 86400 #One day
+
+    - name: create the config directory
+      ansible.builtin.file:
+        path: "{{ etc_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: create the log directory
+      ansible.builtin.file:
+        path: "{{ log_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: Copy py-app configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/ingester.ini"
+        dest: "{{ etc_root }}/lega.ini"
+        owner: lega
+        group: fega
+        mode: "0600"
+
+    - name: Copy keys
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/{{ item }}"
+        dest: "{{ etc_root }}/{{ item }}"
+        owner: lega
+        group: root
+        mode: "0400"
+      loop:
+        - master.pubkey
+        - service.seckey
+
+    - name: Copy systemd unit
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - lega-ingester@.service
+        - lega-ingesters.slice
+        - lega-ingesters.target
+        
+    - name: create mountpoints
+      ansible.builtin.file:
+        path: /data/staging
+        state: directory
+        owner: lega
+        group: root
+        mode: "0700"
+
+    # - name: Mount /data/staging
+    #   ansible.posix.mount:
+    #     fstype: nfs
+    #     path: /data/staging
+    #     state: mounted
+    #     src: "{{ staging_location }}"
+    #     opts: "rw,nosuid,_netdev,nofail" # file_mode=0640,dir_mode=02750" # rw-, r-s, ---
+    #     # should be 
+    #     # mount -t nfs {{ staging_location }} /data/staging -o rw,nosuid,_netdev,nofail
+
+
+    # waits for Rabbit to be started
+    - name: Enable and restart lega-ingesters.target
+      ansible.builtin.systemd_service:
+        name: lega-ingesters.target
+        enabled: true
+        state: restarted
+        daemon_reload: true
+
+# ------------------------------------------------------------
+# PLAY 4 — Archivers
+# ------------------------------------------------------------
+
+- name: Install Archivers
+  hosts: lega_archive
+  become: true
+  tags: archivers
+
+  vars_files:
+    - debian-vars.yml
+
+  tasks:
+    # - name: Update all packages
+    #   ansible.builtin.apt:
+    #     upgrade: true
+    #     update_cache: true
+    #     cache_valid_time: 86400 #One day
+
+
+    - name: create the config directory
+      ansible.builtin.file:
+        path: "{{ etc_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: create the log directory
+      ansible.builtin.file:
+        path: "{{ log_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+
+    - name: Copy py-app configurations
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/archiver.ini"
+        dest: "{{ etc_root }}/lega.ini"
+        owner: lega
+        group: fega
+        mode: "0600"
+
+    - name: Copy systemd unit
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - lega-archiver@.service
+        - lega-archivers.slice
+        - lega-archivers.target
+        
+
+    - name: create mountpoints
+      ansible.builtin.file:
+        path: "/data/{{ item.name }}"
+        state: directory
+        owner: lega
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { name: vault  , group: fega, mode: "02750" }
+        - { name: staging, group: root, mode: "0700" }
+        - { name: backup , group: root, mode: "0700" }
+
+    # - name: Mount /data/staging
+    #   ansible.posix.mount:
+    #     fstype: nfs
+    #     path: /data/staging
+    #     state: mounted
+    #     src: "{{ staging_location }}"
+    #     opts: "ro"
+    #     # should be 
+    #     # mount -t nfs {{ staging_location }} /data/staging
+
+    # - name: Mount /data/vault
+    #   ansible.posix.mount:
+    #     fstype: nfs
+    #     path: /data/vault
+    #     state: mounted
+    #     src: "{{ vault_location }}"
+    #     opts: "rw" # file_mode=0640,dir_mode=02750" # rw-, r-s, ---
+    #     # should be
+    #     # mount -t nfs {{ vault_location }} /data/vault -o rw,vers=3,file_mode=0600,dir_mode=02750
+
+    # - name: Mount /data/backup
+    #   ansible.posix.mount:
+    #     fstype: nfs
+    #     path: /data/backup
+    #     state: mounted
+    #     src: "{{ backup_location }}"
+    #     opts: "rw" # file_mode=0600,dir_mode=0700" # rwx, --- , ---
+    #     # should be 
+    #     # mount -t nfs {{ backup_location }} /data/backup -o rw,file_mode=0600,dir_mode=0700
+
+
+    # waits for Rabbit to be started
+    - name: Enable and restart lega-archivers.target
+      ansible.builtin.systemd_service:
+        name: lega-archivers.target
+        enabled: true
+        state: restarted
+        daemon_reload: true
+
+
+# ------------------------------------------------------------
+# PLAY 5 — Vault DB
+# ------------------------------------------------------------
+- name: Vault DB
+  hosts: lega_db
+  become: true
+  tags: pg
+
+  vars_files:
+    - debian-vars.yml
+
+  tasks:
+    - name: create the config directory
+      ansible.builtin.file:
+        path: "{{ etc_root }}"
+        state: directory
+        owner: root
+        group: fega
+        mode: "0770"
+
+    - name: Copy keys and PG confs
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/{{ item }}"
+        dest: "{{ etc_root }}/{{ item }}"
+        owner: lega
+        group: root
+        mode: "0400"
+      loop:
+        - master.pubkey
+        - master.seckey
+        - pg.conf
+        - pg_hba.conf
+
+
+    - name: Copy libs over
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ item }}"
+        mode: preserve
+      with_fileglob:
+        - "/usr/lib/x86_64-linux-gnu/liburing-ffi.so.*" # not the .a
+        - "/usr/lib/x86_64-linux-gnu/liburing.so.*"     # not the .a
+
+    - name: ldconfig
+      ansible.builtin.shell:
+        cmd: ldconfig -v
+
+    - name: Ensure group "postgres" exists
+      ansible.builtin.group:
+        name: postgres
+        gid: 10000
+      state: present
+      become: true
+
+    - name: Add the user 'postgres' to group 'postgres'
+      ansible.builtin.user:
+        name: postgres
+        comment: Postgres
+        uid: 999
+        group: postgres
+        password: "!"
+        home: "{{ install_prefix }}/pg-data"
+      create_home: true
+      shell: /usr/sbin/nologin
+      state: present
+      become: true
+
+    - name: Copy + extract archives
+      ansible.builtin.unarchive:
+        src: "{{ install_prefix }}/{{ item }}.tar.gz"   # on the controller (build VM)
+        dest: "{{ install_prefix }}"                  # on the target VM
+        remote_src: false                             # ship first, uncompress then
+      args:
+        creates: "{{ install_prefix }}/{{ item }}"      # skip if already extracted
+      loop:
+        - postgres
+        - pg-data
+
+    # - name: Copy DB archive
+    #   ansible.builtin.unarchive:
+    #     src: "{{ install_prefix }}/pg.tar.gz"
+    #     dest: "{{ install_prefix }}/data"
+    #     remote_src: false
+    #   args:
+    #     creates: "{{ install_prefix }}/data/PG_VERSION"
+
+
+    # - name: Copy systemd unit
+    #   ansible.builtin.copy:
+    #     src: "{{ conf_root }}/lega-vault-db.service"
+    #     dest: "/etc/systemd/system/lega-vault-db.service"
+    #     owner: root
+    #     group: root
+    #     mode: "0640"
+
+    # - name: Enable and restart lega-vault-db.service
+    #   ansible.builtin.systemd_service:
+    #     name: lega-vault-db.service
+    #     enabled: true
+    #     state: restarted
+    #     daemon_reload: true
+
+
+
+
+# ------------------------------------------------------------
+# PLAY 6 — Distribution FEGA.fs
+# ------------------------------------------------------------
+
+- name: Distribution FEGA.fs
+  hosts: lega_dist
+  become: true # only on the target
+  tags: fega.fs
+
+  vars:
+    install_prefix: /opt/fega
+
+  tasks:
+    - name: create the install directory
+      ansible.builtin.file:
+        path: "{{ install_prefix }}"
+        state: directory
+        mode: "0755"
+
+    - name: Ensure group "fega" exists
+      ansible.builtin.group:
+        name: fega
+        gid: 3000
+        state: present
+
+    - name: Copy fega.fs over
+      ansible.builtin.copy:
+        src: "{{ install_prefix }}/sbin"
+        dest: "{{ install_prefix }}/sbin"
+        mode: preserve
+
+    - name: Update access permissions
+      ansible.builtin.file:
+        path: "{{ install_prefix }}/sbin/mount.fega"
+        state: touch
+        mode: "0550"
+        owner: root
+        group: root
+        modification_time: preserve

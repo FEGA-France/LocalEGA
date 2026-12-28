@@ -10,7 +10,7 @@
 
 - name: Create Postgres confs
   ansible.builtin.template:
-    src: "{{ repo_root }}/deploy/openstack/ansible/confs/{{ item }}.j2"
+    src: "{{ repo_root }}/deploy/openstack/ansible/templates/{{ item }}.j2"
     dest: "{{ conf_root }}/{{ item }}"
     mode: "0600"
   loop:
@@ -20,3 +20,48 @@
   vars:
     master_key_hex: "{{ master_key_hex_task.stdout }}"
   no_log: true
+
+
+
+- name: Ensure group "postgres" exists
+  ansible.builtin.group:
+    name: postgres
+    gid: 10000
+    state: present
+  become: true
+
+- name: Add the user 'postgres' to group 'postgres'
+  ansible.builtin.user:
+    name: postgres
+    comment: Postgres
+    uid: 999
+    group: postgres
+    password: "!"
+    home: "{{ conf_root }}/pg-data"
+    create_home: true
+    shell: /usr/sbin/nologin
+    state: present
+  become: true
+
+- name: Initialize the database (locally)
+  ansible.builtin.command:
+    cmd: "{{ repo_root }}/src/vault-db/build.sh"
+    creates: "{{ conf_root}}/pg/PG_VERSION"
+  changed_when: true
+  environment:
+    PATH: "{{ install_prefix }}/postgres/bin:/usr/sbin:{{ ansible_facts['env']['PATH'] }}"
+    POSTGRES_PASSWORD: "{{ pg_su_password }}"
+    PGDATA: "{{ conf_root}}/pg-data"
+    POSTGRES_DB: ega
+  become: true
+
+
+- name: Create PG compressed archives
+  community.general.archive:
+    path: "{{ item }}"
+    dest: "{{ conf_root }}/{{ item }}.tar.gz"
+    format: gz # preserves permissions/ownership. Use --same-owner when extracting
+  loop:
+    - "{{ install_prefix }}/postgres" 
+    - "{{ conf_root }}/pg-data" 
+  become: true

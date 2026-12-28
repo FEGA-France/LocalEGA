@@ -20,7 +20,7 @@ Environment=LEGA_TRACING=1
 
 WorkingDirectory={{ install_prefix }}
 
-ExecStart={{ install_prefix }}/venv/bin/python -m lega.archiver {{ etc_root }}/lega.ini ingestion-%i
+ExecStart={{ install_prefix }}/venv/bin/python -m lega.archiver {{ etc_root }}/lega.ini archive-%i
 ExecReload=/bin/kill -SIGINT $MAINPID
 
 PIDFile=/run/lega-archiver-%i.pid

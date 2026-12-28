@@ -18,7 +18,7 @@
 
 - name: Create python confs
   ansible.builtin.template:
-    src: "{{ repo_root }}/deploy/openstack/ansible/confs/{{ item }}.j2"
+    src: "{{ repo_root }}/deploy/openstack/ansible/templates/{{ item }}.j2"
     dest: "{{ conf_root }}/{{ item }}"
     mode: "0600"
   loop:
@@ -32,3 +32,20 @@
     - lega-archiver@.service
     - lega-archivers.slice
     - lega-archivers.target
+
+
+- name: Create py-app compressed archives
+  community.general.archive:
+    path: "{{ install_prefix }}/{{ item }}"
+    dest: "{{ install_prefix }}/{{ item }}.tar.gz"
+    format: gz
+  loop: [venv, lega]
+  become: true
+
+- name: Create py-app compressed archives
+  community.general.archive:
+    path: "{{ install_prefix }}/{{ item }}"
+    dest: "{{ conf_root }}/{{ item }}.tar.gz"
+    format: gz # preserves permissions/ownership. Use --same-owner when extracting
+  loop: [venv, lega]
+  become: true

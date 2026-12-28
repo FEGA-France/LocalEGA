@@ -1,0 +1,144 @@
+---
+# ============================================================
+# FEGA deployment playbook:
+#
+# build everything on the generic build VM
+#
+# Doesn't run as root.
+#
+# ============================================================
+
+# ------------------------------------------------------------
+# PLAY 1 — 
+# ------------------------------------------------------------
+- name: Build LEGA stack on the build host
+  hosts: debian_build
+  gather_facts: true # needed for ansible_facts['env']
+
+  vars_files:
+    - debian-vars.yml
+
+  tasks:
+
+    # --- Setup -------------------------------------------------
+
+    - name: Add ll alias for the user
+      ansible.builtin.lineinfile:
+        path: /home/debian/.bashrc
+        line: "alias ll='ls -la'"
+        state: present
+
+    # - name: Update all packages
+    #   ansible.builtin.apt:
+    #     name: "*"
+    #     state: latest
+    #     update_cache: true
+    #   become: true
+
+    - name: Install packages
+      ansible.builtin.apt:
+        name: "{{ build_apt_packages }}"
+        state: present
+        install_recommends: true
+      become: true
+
+    - name: Load parameters
+      ansible.builtin.include_vars:
+        file: ../env-debian.yml
+        name: p
+
+    - name: Copy .ssh/config file
+      ansible.builtin.copy:
+        dest: "{{ ansible_facts['env']['HOME'] }}/.ssh/config"
+        mode: '0600'
+        content: | 
+          Host lega-*
+               Port 22
+               UserKnownHostsFile /dev/null
+               StrictHostKeyChecking no
+               User debian
+
+          Host lega-mq
+               hostname {{ p.parameters.mq_ip }}
+          
+          Host lega-ingestion
+               hostname {{ p.parameters.ingesters_ip }}
+          
+          Host lega-archive
+               hostname {{ p.parameters.archivers_ip }}
+          
+          Host lega-db
+               hostname {{ p.parameters.vault_db_ip }}
+          
+          Host lega-dist
+               hostname {{ p.parameters.distribution_ip }}
+
+    - name: create conf directory
+      tags: [keys, py-app, pg]
+      ansible.builtin.file:
+        path: "{{ conf_root }}"
+        state: directory
+        mode: "0700"
+
+    # --- Compile -------------------------------------------------
+    - name: Libsodium
+      tags: libsodium
+      ansible.builtin.import_tasks: tasks/libsodium.yml
+
+    - name: Librabbitmq
+      tags: librabbitmq
+      ansible.builtin.import_tasks: tasks/librabbitmq.yml
+
+    - name: Postgres
+      tags: postgres
+      ansible.builtin.import_tasks: tasks/postgres.yml
+
+    - name: pg_crypt4gh
+      tags: pg_crypt4gh
+      ansible.builtin.import_tasks: tasks/pg_crypt4gh.yml
+
+    - name: pg_amqp
+      tags: pg_amqp
+      ansible.builtin.import_tasks: tasks/pg_amqp.yml
+
+    - name: libfuse
+      tags: libfuse
+      ansible.builtin.import_tasks: tasks/libfuse.yml
+
+    - name: fega.fs
+      tags: fega.fs
+      ansible.builtin.import_tasks: tasks/fega_fs.yml
+
+    # --- Crypt4GH keys ---------------------------------------
+    - name: Create Crypt4GH keys
+      tags: [keys, py-app]
+      ansible.builtin.import_tasks: tasks/keys.yml
+
+    # --- Python applications ---------------------------------------
+    - name: py-app
+      tags: py-app
+      ansible.builtin.import_tasks: tasks/py-app.yml
+
+    # --- MQ configurations ----------------------------------------
+    - name: mq configurations
+      tags: mq
+      ansible.builtin.import_tasks: tasks/mq.yml
+
+    # --- PG configurations ----------------------------------------
+    - name: Postgres configurations
+      tags: pg
+      ansible.builtin.import_tasks: tasks/pg.yml
+
+
+    # --- Exporting ----------------------------------------
+
+    - name: Create compressed archives
+      tags:
+        - py-app
+        - pg
+      community.general.archive:
+        path: "{{ install_prefix }}/{{ item }}"
+        dest: "{{ conf_root }}/{{ item }}.tar.gz"
+        format: gz # preserves permissions/ownership. Use --same-owner when extracting
+      loop: [venv, lega, postgres]
+      become: true

@@ -6,28 +6,22 @@
   no_log: true          # hides the command line (contains MQ_PASSWORD) and output
   become: true          # rabbitmqctl runs as root
 
-- name: create target directory
-  ansible.builtin.file:
-    path: "{{ conf_root }}/mq"
-    state: directory
-    mode: "0700"
-
 - name: Copy definitions.json (template)
   ansible.builtin.copy:
     src: "{{ repo_root }}/src/mq/conf/definitions.tmpl.json"
-    dest: "{{ conf_root }}/mq/definitions.json"
+    dest: "{{ conf_root }}/mq-definitions.json"
     mode: "0640"
 
 - name: Update __FEGA_CONNECTION__ in definitions.json
   ansible.builtin.replace:
-    path: "{{ conf_root }}/mq/definitions.json"
+    path: "{{ conf_root }}/mq-definitions.json"
     regexp: '__FEGA_CONNECTION__'
     replace: "{{ fega_connection }}"
   no_log: true # command line contains FEGA_CONNECTION and the hash
 
 - name: Update __MQ_PASSWORD_HASH__ in definitions.json
   ansible.builtin.replace:
-    path: "{{ conf_root }}/mq/definitions.json"
+    path: "{{ conf_root }}/mq-definitions.json"
     regexp: '__MQ_PASSWORD_HASH__'
     replace: "{{ mq_hash.stdout }}"
   no_log: true # command line contains FEGA_CONNECTION and the hash
@@ -35,11 +29,56 @@
 - name: Copy enabled_plugins
   ansible.builtin.copy:
     src: "{{ repo_root }}/src/mq/conf/enabled_plugins"
-    dest: "{{ conf_root }}/mq/enabled_plugins"
+    dest: "{{ conf_root }}/mq-enabled_plugins"
     mode: "0644"
 
 - name: Copy rabbitmq.conf
   ansible.builtin.copy:
     src: "{{ repo_root }}/src/mq/conf/rabbitmq.conf"
-    dest: "{{ conf_root }}/mq/rabbitmq.conf"
+    dest: "{{ conf_root }}/mq-rabbitmq.conf"
     mode: "0644"
+
+# - name: No loopback users in rabbitmq.conf
+#   ansible.builtin.lineinfile:
+#     path: "{{ conf_root }}/mq-rabbitmq.conf"
+#     line: 'loopback_users.guest = false'
+
+# Copy installed files from this list:
+# https://packages.debian.org/trixie/all/rabbitmq-server/filelist
+# and 
+# https://packages.debian.org/stable/rabbitmq-server
+
+- name: create conf directory
+  ansible.builtin.file:
+    path: "{{ conf_root }}/mq"
+    state: directory
+    mode: "0700"
+
+- name: Copy rabbitmq-server.deb (version 4.0.5)
+  tags: bla
+  ansible.builtin.command:
+    cmd: apt download {{ item }}
+    chdir: "{{ conf_root }}/mq"
+  loop:
+    - erlang-asn1          # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-base          # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-crypto        # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-eldap         # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-inets         # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-mnesia        # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-os-mon        # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-parsetools    # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-public-key    # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-runtime-tools # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-ssl           # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-syntax-tools  # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-tools         # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - erlang-xmerl         # >= 1:27.0 | here: 1%3a27.3.4.1+dfsg-1+deb13u4_amd64.deb
+    - logrotate            # here: 3.22.0-1_amd64.deb
+    - rabbitmq-server      # here: 4.0.5-6+deb13u2_all.deb
+    # Optional
+    # - libsctp1             # here: 1.0.21+dfsg-1_amd64.deb
+    # Already installed
+    # - openssl
+    # - socat
+    # - python3
