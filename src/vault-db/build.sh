@@ -8,6 +8,7 @@ set -Eeo pipefail
 [[ ! -d "$PGDATA" ]] && echo '$PGDATA is not a directory' && exit 1
 [[ -z "${EGA_INITDB}" ]] && echo 'Environment variable EGA_INITDB is empty' && exit 1
 # [[ ! -d "${EGA_INITDB}" ]] && echo '$EGA_INITDB is not a directory' && exit 1
+[[ -z "${GOSU}" ]] && export GOSU='postgres'
 
 if ! getent passwd postgres &> /dev/null; then
     echo "The running user postgres is not found in the image" 
@@ -34,7 +35,7 @@ if [ "$(id -u)" = '0' ]; then
     chown postgres /var/run/postgresql
 
     # Restart as the postgres user
-    exec gosu postgres "$BASH_SOURCE" "$@"
+    exec gosu "${GOSU}" "$BASH_SOURCE" "$@"
 fi
 
 #
