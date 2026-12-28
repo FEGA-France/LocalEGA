@@ -33,6 +33,7 @@ init: MOUNTPOINTS+=-v $(shell pwd)/initdb.d:/ega/initdb.d
 init: ENVVARS+=-e PGDATA=/ega/data
 init: ENVVARS+=-e POSTGRES_PASSWORD=$(PG_SU_PASSWORD)
 init: ENVVARS+=-e POSTGRES_DB=$(DATABASE_NAME)
+init: ENVVARS+=-e EGA_INITDB=/ega/initdb.d
 
 ifdef DEBUG
 init: ENTRYPOINT=-d --entrypoint /bin/sleep

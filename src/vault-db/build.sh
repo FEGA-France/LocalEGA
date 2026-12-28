@@ -6,6 +6,8 @@ set -Eeo pipefail
 [[ -z "${POSTGRES_DB}" ]] && echo 'Environment variable POSTGRES_DB is empty' && exit 1
 [[ -z "${PGDATA}" ]] && echo 'Environment variable PGDATA is empty' && exit 1
 [[ ! -d "$PGDATA" ]] && echo '$PGDATA is not a directory' && exit 1
+[[ -z "${EGA_INITDB}" ]] && echo 'Environment variable EGA_INITDB is empty' && exit 1
+# [[ ! -d "${EGA_INITDB}" ]] && echo '$EGA_INITDB is not a directory' && exit 1
 
 if ! getent passwd postgres &> /dev/null; then
     echo "The running user postgres is not found in the image" 
@@ -87,12 +89,12 @@ psql -v ON_ERROR_STOP=1 --username postgres --no-password --dbname postgres --se
     CREATE DATABASE :"db" ;
 EOSQL
 
-if [ -d /ega/initdb.d/ ]; then
+if [ -d "${EGA_INITDB}" ]; then
     echo "Load the SQL files"
     function process_sql {
 	psql -v ON_ERROR_STOP=1 --username postgres --no-password --dbname "$POSTGRES_DB" $@
     }
-    pushd /ega/initdb.d/
+    pushd ${EGA_INITDB}
     for f in *; do
 	case "$f" in
 	    *.sh)
@@ -113,6 +115,7 @@ if [ -d /ega/initdb.d/ ]; then
 	esac
 	echo
     done
+    popd
 fi
 
 echo "Deleting key files"
