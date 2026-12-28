@@ -1,3 +1,23 @@
+- name: Ensure group "postgres" exists
+  ansible.builtin.group:
+    name: postgres
+    gid: 10000
+    state: present
+  become: true
+
+- name: Add the user 'postgres' to group 'postgres'
+  ansible.builtin.user:
+    name: postgres
+    comment: Postgres
+    uid: 999
+    group: postgres
+    password: "!"
+    home: "{{ conf_root }}/pg-data"
+    create_home: false # don't pollute with dot files
+    shell: /usr/sbin/nologin
+    state: present
+  become: true
+
 - name: Get master key content for Postgres config
   ansible.builtin.command:
     argv:
@@ -17,51 +37,45 @@
     - vault-db.sql
     - pg_hba.conf
     - pg.conf
+    - lega-vault-db.service
   vars:
     master_key_hex: "{{ master_key_hex_task.stdout }}"
   no_log: true
 
+- name: Make vault-db.sql readable to the group
+  ansible.builtin.file:
+    path: "{{ conf_root }}/vault-db.sql"
+    mode: "0640"
 
 
-- name: Ensure group "postgres" exists
-  ansible.builtin.group:
-    name: postgres
-    gid: 10000
-    state: present
-  become: true
-
-- name: Add the user 'postgres' to group 'postgres'
-  ansible.builtin.user:
-    name: postgres
-    comment: Postgres
-    uid: 999
-    group: postgres
-    password: "!"
-    home: "{{ conf_root }}/pg-data"
-    create_home: true
-    shell: /usr/sbin/nologin
-    state: present
-  become: true
+- name: create PGDATA directory
+  ansible.builtin.file:
+    path: "{{ conf_root }}/pg-data"
+    state: directory
+    mode: "0700"
 
 - name: Initialize the database (locally)
   ansible.builtin.command:
     cmd: "{{ repo_root }}/src/vault-db/build.sh"
+  args:
     creates: "{{ conf_root}}/pg/PG_VERSION"
-  changed_when: true
   environment:
     PATH: "{{ install_prefix }}/postgres/bin:/usr/sbin:{{ ansible_facts['env']['PATH'] }}"
     POSTGRES_PASSWORD: "{{ pg_su_password }}"
     PGDATA: "{{ conf_root}}/pg-data"
     POSTGRES_DB: ega
+    EGA_INITDB: "{{ repo_root }}/src/vault-db/initdb.d"
+    EGA_INIT_SETTINGS: "{{ conf_root }}/vault-db.sql"
+    GOSU: "{{ gosu }}"
   become: true
 
 
 - name: Create PG compressed archives
   community.general.archive:
-    path: "{{ item }}"
-    dest: "{{ conf_root }}/{{ item }}.tar.gz"
+    path: "{{ item.path }}"
+    dest: "{{ conf_root }}/{{ item.name }}.tar.gz"
     format: gz # preserves permissions/ownership. Use --same-owner when extracting
   loop:
-    - "{{ install_prefix }}/postgres" 
-    - "{{ conf_root }}/pg-data" 
+    - { path: "{{ install_prefix }}/postgres", name: postgres }
+    - { path: "{{ conf_root }}/pg-data", name: pg-data }
   become: true

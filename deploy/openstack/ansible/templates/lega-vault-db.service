@@ -1,0 +1,51 @@
+[Unit]
+Description=PostgreSQL Vault DB
+AssertPathExists=/etc/lega/pg.conf
+#RequiresMountsFor=/etc/lega /data/vault-db
+# stop server before networking goes down on shutdown
+After=network.target
+
+[Service]
+Type=notify
+
+Environment=PGDATA=/data/vault-db
+# Environment=PATH="/opt/fega/postgres/bin:$PATH"
+
+User=postgres
+Group=root
+
+# When generating files for SQLite boxes or NSS
+UMask=0027
+
+ExecStart=/opt/fega/postgres/bin/postgres -c config_file=/etc/lega/pg.conf
+
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+KillSignal=SIGINT
+
+# 0 is the same as infinity, but "infinity" needs systemd 229
+TimeoutSec=0
+TimeoutStartSec=0
+
+ExecStop=/opt/fega/postgres/bin/pg_ctl -D $PGDATA -m fast -w stop
+TimeoutStopSec=1h
+
+
+PIDFile=/var/run/postgresql/lega-vault-db.pid
+SyslogIdentifier=fega-vault-db
+
+# prevent OOM killer from choosing the postmaster (individual backends will
+# reset the score to 0)
+OOMScoreAdjust=-900
+
+# restarting automatically will prevent "pg_ctlcluster ... stop" from working,
+# so we disable it here. Also, the postmaster will restart by itself on most
+# problems anyway, so it is questionable if one wants to enable external
+# automatic restarts.
+#Restart=on-failure
+# (This should make pg_ctlcluster stop work, but doesn't:)
+#RestartPreventExitStatus=SIGINT SIGTERM
+
+
+[Install]
+WantedBy=multi-user.target

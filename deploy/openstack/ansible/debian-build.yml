@@ -12,7 +12,7 @@
 # PLAY 1 — 
 # ------------------------------------------------------------
 - name: Build LEGA stack on the build host
-  hosts: debian_build
+  hosts: lega_build
   gather_facts: true # needed for ansible_facts['env']
 
   vars_files:
@@ -78,7 +78,7 @@
       ansible.builtin.file:
         path: "{{ conf_root }}"
         state: directory
-        mode: "0700"
+        mode: "0710" # leave traversable to the group
 
     # --- Compile -------------------------------------------------
     - name: Libsodium
@@ -128,17 +128,3 @@
     - name: Postgres configurations
       tags: pg
       ansible.builtin.import_tasks: tasks/pg.yml
-
-
-    # --- Exporting ----------------------------------------
-
-    - name: Create compressed archives
-      tags:
-        - py-app
-        - pg
-      community.general.archive:
-        path: "{{ install_prefix }}/{{ item }}"
-        dest: "{{ conf_root }}/{{ item }}.tar.gz"
-        format: gz # preserves permissions/ownership. Use --same-owner when extracting
-      loop: [venv, lega, postgres]
-      become: true
