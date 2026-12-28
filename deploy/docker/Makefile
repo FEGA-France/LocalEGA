@@ -42,11 +42,11 @@ confs/pg_su_password:
 	@echo -n 'super-secret' > $@
 	@chmod 600 $@
 
-.PHONY: init-vault up-db down-db setup-db wait-db psql
+.PHONY: init-vault up-db down-db wait-db psql
 
 init-vault: confs/pg_su_password $(DB_DATA_VOLUME)
 	@$(MAKE) -C ../../src/vault-db init \
-	PG_SU_PASSWORD=$(shell cat $<) DB_DATA=$(DB_DATA_VOLUME)
+	PG_SU_PASSWORD=$(shell cat $<) DB_DATA=$(DB_DATA_VOLUME) INIT_SETTINGS=$(shell pwd)/confs/vault-db.sql
 
 # Connect to the database from the host machine
 export PGHOST=localhost
@@ -63,8 +63,6 @@ up-db:
 down-db:
 	$(DC) stop vault-db
 	yes | $(DC) rm vault-db
-setup-db:
-	psql < confs/vault-db.sql
 
 wait-db:
 	@sleep 2
@@ -85,7 +83,7 @@ logs-db:
 	-$(DC) logs -f vault-db
 
 destroy-db: down-db rm-db
-post-db: up-db wait-db setup-db
+post-db: up-db wait-db
 
 # Enforce order
 # stop it at the end so that, on next "up", the DB/MQ-consumer starts
@@ -95,7 +93,6 @@ db:
 	@$(MAKE) --no-print-directory init-vault
 	@$(MAKE) --no-print-directory up-db
 	@$(MAKE) --no-print-directory wait-db
-	@$(MAKE) --no-print-directory setup-db
 	@$(MAKE) --no-print-directory down-db
 
 

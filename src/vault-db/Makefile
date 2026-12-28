@@ -30,11 +30,18 @@ init: ENVVARS=
 init: MOUNTPOINTS+=-v $(DB_DATA):/ega/data
 init: MOUNTPOINTS+=-v $(shell pwd)/build.sh:/ega/build.sh
 init: MOUNTPOINTS+=-v $(shell pwd)/initdb.d:/ega/initdb.d
+
+
 init: ENVVARS+=-e PGDATA=/ega/data
 init: ENVVARS+=-e POSTGRES_PASSWORD=$(PG_SU_PASSWORD)
 init: ENVVARS+=-e POSTGRES_DB=$(DATABASE_NAME)
 init: ENVVARS+=-e EGA_INITDB=/ega/initdb.d
 # init: ENVVARS+=-e GOSU=postgres
+
+ifdef INIT_SETTINGS
+init: MOUNTPOINTS+=-v $(INIT_SETTINGS):/ega/init.sql
+init: ENVVARS+=-e EGA_INIT_SETTINGS=/ega/init.sql
+endif
 
 ifdef DEBUG
 init: ENTRYPOINT=-d --entrypoint /bin/sleep

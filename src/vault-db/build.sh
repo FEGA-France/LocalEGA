@@ -90,11 +90,12 @@ psql -v ON_ERROR_STOP=1 --username postgres --no-password --dbname postgres --se
     CREATE DATABASE :"db" ;
 EOSQL
 
+function process_sql {
+    psql -v ON_ERROR_STOP=1 --username postgres --no-password --dbname "$POSTGRES_DB" $@
+}
+
 if [ -d "${EGA_INITDB}" ]; then
     echo "Load the SQL files"
-    function process_sql {
-	psql -v ON_ERROR_STOP=1 --username postgres --no-password --dbname "$POSTGRES_DB" $@
-    }
     pushd ${EGA_INITDB}
     for f in *; do
 	case "$f" in
@@ -117,6 +118,14 @@ if [ -d "${EGA_INITDB}" ]; then
 	echo
     done
     popd
+fi
+
+# Running the init settings here
+echo "Load the Init SQL settings: ${EGA_INIT_SETTINGS}"
+if [ -e "${EGA_INIT_SETTINGS}" ]; then
+    echo "Loading the Init SQL settings: ${EGA_INIT_SETTINGS}"
+    process_sql -f "${EGA_INIT_SETTINGS}"
+    echo
 fi
 
 echo "Deleting key files"
