@@ -1,0 +1,73 @@
+---
+# ============================================================
+# FEGA deployment playbook: Stopping the services
+# ============================================================
+
+
+- name: Stop Ingesters
+  hosts: lega_ingestion
+  become: true
+  tags: ingesters
+
+  vars_files:
+    - debian-vars.yml
+
+  tasks:
+    - name: Stop ingesters
+      ansible.builtin.systemd_service:
+        name: "lega-ingester@{{ item }}.service"
+        state: stopped
+      loop: "{{ range(1, nb_ingesters+1) | list }}"
+
+    - name: Stop ingesters target
+      ansible.builtin.systemd_service:
+        name: lega-ingesters.target
+        state: stopped
+
+- name: Stop Archivers
+  hosts: lega_archive
+  become: true
+  tags: archivers
+
+  vars_files:
+    - debian-vars.yml
+
+  tasks:
+    - name: Stop archivers
+      ansible.builtin.systemd_service:
+        name: "lega-archiver@{{ item }}.service"
+        state: stopped
+      loop: "{{ range(1, nb_archivers+1) | list }}"
+
+    - name: Stop archivers target
+      ansible.builtin.systemd_service:
+        name: lega-archivers.target
+        state: stopped
+
+
+- name: Stop Vault DB
+  hosts: lega_db
+  become: true
+  tags: db
+
+  tasks:
+    - name: Stop Vault DB
+      ansible.builtin.systemd_service:
+        name: lega-vault-db.service
+        state: stopped
+
+- name: Stop RabbitMQ
+  hosts: lega_mq
+  become: true
+  tags: mq
+
+  tasks:
+    - name: Stop lega-dispatcher
+      ansible.builtin.systemd_service:
+        name: lega-dispatcher
+        state: stopped
+
+    - name: Stop RabbitMQ
+      ansible.builtin.systemd_service:
+        name: rabbitmq-server
+        state: stopped

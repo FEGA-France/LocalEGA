@@ -194,11 +194,15 @@
     - debian-vars.yml
 
   tasks:
-    # - name: Update all packages
-    #   ansible.builtin.apt:
-    #     upgrade: true
-    #     update_cache: true
-    #     cache_valid_time: 86400 #One day
+    - name: Load parameters
+      ansible.builtin.include_vars:
+        file: ../env-debian.yml
+        name: p
+
+    - name: Add lega-mq to /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "{{ p.parameters.mq_ip }} lega-mq"
 
     - name: create the config directory
       ansible.builtin.file:
@@ -287,11 +291,15 @@
     - debian-vars.yml
 
   tasks:
-    # - name: Update all packages
-    #   ansible.builtin.apt:
-    #     upgrade: true
-    #     update_cache: true
-    #     cache_valid_time: 86400 #One day
+    - name: Load parameters
+      ansible.builtin.include_vars:
+        file: ../env-debian.yml
+        name: p
+
+    - name: Add lega-mq to /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "{{ p.parameters.mq_ip }} lega-mq"
 
 
     - name: create the config directory
@@ -334,15 +342,16 @@
 
     - name: create mountpoints
       ansible.builtin.file:
-        path: "/data/{{ item.name }}"
+        path: "{{ item.path }}"
         state: directory
-        owner: lega
+        owner: "{{ item.owner }}"
         group: "{{ item.group }}"
         mode: "{{ item.mode }}"
       loop:
-        - { name: vault  , group: fega, mode: "02750" }
-        - { name: staging, group: root, mode: "0700" }
-        - { name: backup , group: root, mode: "0700" }
+        - { path: /data        , owner: root, group: root, mode: "0755" }
+        - { path: /data/vault  , owner: root, group: fega, mode: "02750" }
+        - { path: /data/staging, owner: lega, group: root, mode: "0700" }
+        - { path: /data/backup , owner: lega, group: root, mode: "0700" }
 
     # - name: Mount /data/staging
     #   ansible.posix.mount:
@@ -396,27 +405,59 @@
     - debian-vars.yml
 
   tasks:
-    - name: create the config directory
+    - name: Load parameters
+      ansible.builtin.include_vars:
+        file: ../env-debian.yml
+        name: p
+
+    - name: Add lega-mq to /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "{{ p.parameters.mq_ip }} lega-mq"
+
+    - name: Ensure group "postgres" exists
+      ansible.builtin.group:
+        name: postgres
+        gid: 10000
+        state: present
+
+    - name: Add the user 'postgres' to group 'postgres'
+      ansible.builtin.user:
+        name: postgres
+        comment: Postgres
+        uid: 999
+        group: postgres
+        password: "!"
+        home: "/data/vault-db"
+        create_home: false
+        shell: /usr/sbin/nologin
+        state: present
+
+    - name: create mountpoints
       ansible.builtin.file:
-        path: "{{ etc_root }}"
+        path: "{{ item.path }}"
         state: directory
-        owner: root
-        group: fega
-        mode: "0770"
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /data                         , owner: root    , group: root, mode: "0755" }
+        - { path: "{{ etc_root }}"              , owner: postgres, group: root, mode: "0770" }
+        - { path: "{{ install_prefix}}/postgres", owner: root    , group: root, mode: "0755" }
+        - { path: /data/vault-db                , owner: postgres, group: root, mode: "0700" }
 
     - name: Copy keys and PG confs
       ansible.builtin.copy:
         src: "{{ conf_root }}/{{ item }}"
         dest: "{{ etc_root }}/{{ item }}"
-        owner: lega
+        owner: postgres
         group: root
         mode: "0400"
       loop:
-        - master.pubkey
+        # - master.pubkey
         - master.seckey
         - pg.conf
         - pg_hba.conf
-
 
     - name: Copy libs over
       ansible.builtin.copy:
@@ -428,32 +469,15 @@
         - "/usr/lib/x86_64-linux-gnu/liburing.so.*"     # not the .a
 
     - name: ldconfig
-      ansible.builtin.shell:
+      ansible.builtin.command:
         cmd: ldconfig -v
-
-    - name: Ensure group "postgres" exists
-      ansible.builtin.group:
-        name: postgres
-        gid: 10000
-      state: present
-
-    - name: Add the user 'postgres' to group 'postgres'
-      ansible.builtin.user:
-        name: postgres
-        comment: Postgres
-        uid: 999
-        group: postgres
-        password: "!"
-        home: "{{ install_prefix }}/pg-data"
-        create_home: false
-        shell: /usr/sbin/nologin
-      state: present
 
     - name: Copy + extract archives
       ansible.builtin.unarchive:
         src: "{{ conf_root }}/{{ item.src }}.tar.gz"   # on the controller (build VM)
-        dest: "{{ item.dst }}"                  # on the target VM
-        remote_src: false                             # ship first, uncompress then
+        dest: "{{ item.dst }}"                         # on the target VM
+        remote_src: false                              # ship first, uncompress then
+        extra_opts: [--strip-components=1]
       loop:
         - { src: postgres, dst: "{{ install_prefix }}/postgres" }
         - { src: pg-data, dst: "/data/vault-db" }
@@ -465,6 +489,16 @@
         owner: root
         group: root
         mode: "0640"
+
+    - name: Create en_US.UTF-8 locale
+      ansible.builtin.lineinfile:
+        dest: /etc/locale.gen
+        regexp: '# en_US.UTF-8 UTF-8'
+        line: 'en_US.UTF-8 UTF-8'
+
+    - name: locale-gen
+      ansible.builtin.command:
+        cmd: locale-gen
 
     - name: Enable and restart lega-vault-db.service
       ansible.builtin.systemd_service:

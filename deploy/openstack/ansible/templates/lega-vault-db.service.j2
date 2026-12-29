@@ -1,15 +1,12 @@
 [Unit]
 Description=PostgreSQL Vault DB
-AssertPathExists=/etc/lega/pg.conf
-#RequiresMountsFor=/etc/lega /data/vault-db
+AssertPathExists={{ etc_root }}/pg.conf
+#RequiresMountsFor=/data/vault-db
 # stop server before networking goes down on shutdown
 After=network.target
 
 [Service]
 Type=notify
-
-Environment=PGDATA=/data/vault-db
-# Environment=PATH="/opt/fega/postgres/bin:$PATH"
 
 User=postgres
 Group=root
@@ -17,7 +14,7 @@ Group=root
 # When generating files for SQLite boxes or NSS
 UMask=0027
 
-ExecStart=/opt/fega/postgres/bin/postgres -c config_file=/etc/lega/pg.conf
+ExecStart={{ install_prefix }}/postgres/bin/postgres -c config_file={{ etc_root }}/pg.conf -D /data/vault-db
 
 ExecReload=/bin/kill -HUP $MAINPID
 KillMode=mixed
@@ -27,12 +24,12 @@ KillSignal=SIGINT
 TimeoutSec=0
 TimeoutStartSec=0
 
-ExecStop=/opt/fega/postgres/bin/pg_ctl -D $PGDATA -m fast -w stop
+ExecStop={{ install_prefix }}/postgres/bin/pg_ctl -D /data/vault-db -m fast -w stop
 TimeoutStopSec=1h
 
 
 PIDFile=/var/run/postgresql/lega-vault-db.pid
-SyslogIdentifier=fega-vault-db
+SyslogIdentifier=lega-vault-db
 
 # prevent OOM killer from choosing the postmaster (individual backends will
 # reset the score to 0)

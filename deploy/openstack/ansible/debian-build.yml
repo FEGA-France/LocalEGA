@@ -109,22 +109,24 @@
       tags: fega.fs
       ansible.builtin.import_tasks: tasks/fega_fs.yml
 
-    # --- Crypt4GH keys ---------------------------------------
-    - name: Create Crypt4GH keys
-      tags: [keys, py-app]
-      ansible.builtin.import_tasks: tasks/keys.yml
-
-    # --- Python applications ---------------------------------------
-    - name: py-app
-      tags: py-app
-      ansible.builtin.import_tasks: tasks/py-app.yml
-
     # --- MQ configurations ----------------------------------------
     - name: mq configurations
       tags: mq
       ansible.builtin.import_tasks: tasks/mq.yml
 
+    # --- Python applications ---------------------------------------
+    - name: py-app
+      tags: [keys, py-app]
+      ansible.builtin.import_tasks: tasks/py-app.yml
+
+    # --- Crypt4GH keys ---------------------------------------
+    # after py-app, which installs the python venv
+    - name: Create Crypt4GH keys
+      tags: [keys, py-app]
+      ansible.builtin.import_tasks: tasks/keys.yml
+
     # --- PG configurations ----------------------------------------
+    # after py-app, which installs the python venv
     - name: Postgres configurations
-      tags: pg
+      tags: [pg, py-app]
       ansible.builtin.import_tasks: tasks/pg.yml

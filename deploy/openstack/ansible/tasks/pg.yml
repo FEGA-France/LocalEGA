@@ -12,7 +12,7 @@
     uid: 999
     group: postgres
     password: "!"
-    home: "{{ conf_root }}/pg-data"
+    home: "{{ conf_root }}/vault-db"
     create_home: false # don't pollute with dot files
     shell: /usr/sbin/nologin
     state: present
@@ -47,22 +47,23 @@
     path: "{{ conf_root }}/vault-db.sql"
     mode: "0640"
 
-
 - name: create PGDATA directory
   ansible.builtin.file:
-    path: "{{ conf_root }}/pg-data"
+    path: "{{ conf_root }}/vault-db"
     state: directory
+    group: root
     mode: "0700"
+  become: true
 
 - name: Initialize the database (locally)
   ansible.builtin.command:
     cmd: "{{ repo_root }}/src/vault-db/build.sh"
   args:
-    creates: "{{ conf_root}}/pg/PG_VERSION"
+    creates: "{{ conf_root}}/vault-db/PG_VERSION"
   environment:
     PATH: "{{ install_prefix }}/postgres/bin:/usr/sbin:{{ ansible_facts['env']['PATH'] }}"
     POSTGRES_PASSWORD: "{{ pg_su_password }}"
-    PGDATA: "{{ conf_root}}/pg-data"
+    PGDATA: "{{ conf_root}}/vault-db"
     POSTGRES_DB: ega
     EGA_INITDB: "{{ repo_root }}/src/vault-db/initdb.d"
     EGA_INIT_SETTINGS: "{{ conf_root }}/vault-db.sql"
@@ -77,5 +78,5 @@
     format: gz # preserves permissions/ownership. Use --same-owner when extracting
   loop:
     - { path: "{{ install_prefix }}/postgres", name: postgres }
-    - { path: "{{ conf_root }}/pg-data", name: pg-data }
+    - { path: "{{ conf_root }}/vault-db", name: pg-data }
   become: true
