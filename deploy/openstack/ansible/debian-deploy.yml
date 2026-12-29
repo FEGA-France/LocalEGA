@@ -436,7 +436,6 @@
         name: postgres
         gid: 10000
       state: present
-      become: true
 
     - name: Add the user 'postgres' to group 'postgres'
       ansible.builtin.user:
@@ -446,45 +445,33 @@
         group: postgres
         password: "!"
         home: "{{ install_prefix }}/pg-data"
-      create_home: true
-      shell: /usr/sbin/nologin
+        create_home: false
+        shell: /usr/sbin/nologin
       state: present
-      become: true
 
     - name: Copy + extract archives
       ansible.builtin.unarchive:
-        src: "{{ install_prefix }}/{{ item }}.tar.gz"   # on the controller (build VM)
-        dest: "{{ install_prefix }}"                  # on the target VM
+        src: "{{ conf_root }}/{{ item.src }}.tar.gz"   # on the controller (build VM)
+        dest: "{{ item.dst }}"                  # on the target VM
         remote_src: false                             # ship first, uncompress then
-      args:
-        creates: "{{ install_prefix }}/{{ item }}"      # skip if already extracted
       loop:
-        - postgres
-        - pg-data
+        - { src: postgres, dst: "{{ install_prefix }}/postgres" }
+        - { src: pg-data, dst: "/data/vault-db" }
 
-    # - name: Copy DB archive
-    #   ansible.builtin.unarchive:
-    #     src: "{{ install_prefix }}/pg.tar.gz"
-    #     dest: "{{ install_prefix }}/data"
-    #     remote_src: false
-    #   args:
-    #     creates: "{{ install_prefix }}/data/PG_VERSION"
+    - name: Copy systemd unit
+      ansible.builtin.copy:
+        src: "{{ conf_root }}/lega-vault-db.service"
+        dest: "/etc/systemd/system/lega-vault-db.service"
+        owner: root
+        group: root
+        mode: "0640"
 
-
-    # - name: Copy systemd unit
-    #   ansible.builtin.copy:
-    #     src: "{{ conf_root }}/lega-vault-db.service"
-    #     dest: "/etc/systemd/system/lega-vault-db.service"
-    #     owner: root
-    #     group: root
-    #     mode: "0640"
-
-    # - name: Enable and restart lega-vault-db.service
-    #   ansible.builtin.systemd_service:
-    #     name: lega-vault-db.service
-    #     enabled: true
-    #     state: restarted
-    #     daemon_reload: true
+    - name: Enable and restart lega-vault-db.service
+      ansible.builtin.systemd_service:
+        name: lega-vault-db.service
+        enabled: true
+        state: restarted
+        daemon_reload: true
 
 
 
